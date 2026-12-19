@@ -7,11 +7,13 @@ import {
 } from "three";
 import { applyPose, buildFox } from "./buildFox";
 import type { Fox } from "./buildFox";
-import { createMood, expressionAt, nudged, pointerMoved } from "./mood";
+import { createMood, expressionAt, nudged, petted, pointerMoved } from "./mood";
 import type { Mood } from "./mood";
+import { hitsFox, pressSpring, stepSpring } from "./petting";
+import type { Spring } from "./petting";
 import { EXPRESSIONS, NEUTRAL, dampPose } from "./pose";
 import type { Expression, Pose } from "./pose";
-import { MAX_PITCH, MAX_YAW, damp, idleLook, lookAt } from "./tracking";
+import { MAX_PITCH, MAX_YAW, clamp, damp, idleLook, lookAt } from "./tracking";
 import type { Look, Point } from "./tracking";
 
 const FOV = 28;
@@ -25,6 +27,13 @@ const REST_Y = -0.3;
 const TOUCH_LINGER = 1500;
 const BLINK_MS = 150;
 const FLICK_MS = 280;
+/** Minimum gap between pets while stroking, ms. */
+const STROKE_GAP = 170;
+
+export interface FoxSceneOptions {
+  /** Called each time the fox is petted, with where in the viewport. */
+  onPet?(point: Point): void;
+}
 
 /** How quickly the face settles into each expression. */
 const POSE_SPEED: Record<Expression, number> = {
@@ -64,6 +73,15 @@ export class FoxScene {
   /** 0 awake .. 1 nodding off; eased separately so the head sinks slowly. */
   private droop = 0;
 
+  private readonly onPet: ((point: Point) => void) | undefined;
+  /** A pointer is down on the fox. */
+  private stroking = false;
+  private lastPet = 0;
+  private readonly squash: Spring = { value: 0, velocity: 0 };
+  /** Which way the head leans into the hand, -1..1, and its eased value. */
+  private leanTarget = 0;
+  private lean = 0;
+
   private readonly resizeObserver: ResizeObserver;
   private readonly intersectionObserver: IntersectionObserver;
   private readonly abort = new AbortController();
@@ -73,8 +91,9 @@ export class FoxScene {
   private onScreen = true;
   private running = false;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, options: FoxSceneOptions = {}) {
     this.canvas = canvas;
+    this.onPet = options.onPet;
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
 
@@ -101,20 +120,24 @@ export class FoxScene {
     });
     this.intersectionObserver.observe(canvas);
 
-    const options = { signal: this.abort.signal, passive: true };
-    document.addEventListener("visibilitychange", () => this.sync(), options);
-    window.addEventListener("pointermove", this.onPointerMove, options);
-    window.addEventListener("pointerdown", this.onPointerMove, options);
-    window.addEventListener("pointerup", this.onPointerEnd, options);
-    window.addEventListener("pointercancel", this.onPointerEnd, options);
+    const listen = { signal: this.abort.signal, passive: true };
+    document.addEventListener("visibilitychange", () => this.sync(), listen);
+    window.addEventListener("pointermove", this.onPointerMove, listen);
+    window.addEventListener("pointerdown", this.onPointerMove, listen);
+    window.addEventListener("pointerup", this.onPointerEnd, listen);
+    window.addEventListener("pointercancel", this.onPointerEnd, listen);
+    canvas.addEventListener("pointerdown", this.onCanvasDown, listen);
+    canvas.addEventListener("pointermove", this.onCanvasMove, listen);
+    canvas.addEventListener("pointerup", this.onCanvasUp, listen);
+    canvas.addEventListener("pointercancel", this.onCanvasUp, listen);
     const nudge = () => (this.mood = nudged(this.mood, performance.now()));
-    window.addEventListener("scroll", nudge, options);
-    window.addEventListener("keydown", nudge, options);
+    window.addEventListener("scroll", nudge, listen);
+    window.addEventListener("keydown", nudge, listen);
     // The cursor leaving the window altogether.
     document.documentElement.addEventListener(
       "pointerleave",
       () => (this.pointer = null),
-      options,
+      listen,
     );
   }
 
@@ -132,6 +155,62 @@ export class FoxScene {
     this.fox.dispose();
     this.renderer.dispose();
   }
+
+  /**
+   * Pet the fox. Without a point (keyboard), the hand lands on its forehead.
+   */
+  pet(point?: Point): void {
+    const now = performance.now();
+    const box = this.canvas.getBoundingClientRect();
+    const at = point ?? {
+      x: box.left + box.width / 2,
+      y: box.top + box.height * 0.4,
+    };
+    this.mood = petted(this.mood, now);
+    this.lastPet = now;
+    this.leanTarget = clamp(
+      (at.x - (box.left + box.width / 2)) / (box.width / 4),
+      -1,
+      1,
+    );
+    pressSpring(this.squash);
+    this.onPet?.(at);
+  }
+
+  private overFox(event: PointerEvent): boolean {
+    return hitsFox(
+      { x: event.clientX, y: event.clientY },
+      this.canvas.getBoundingClientRect(),
+      this.camera,
+      this.fox.root,
+    );
+  }
+
+  private readonly onCanvasDown = (event: PointerEvent) => {
+    if (!this.overFox(event)) return;
+    this.stroking = true;
+    this.canvas.setPointerCapture(event.pointerId);
+    this.canvas.style.cursor = "grabbing";
+    this.pet({ x: event.clientX, y: event.clientY });
+  };
+
+  private readonly onCanvasMove = (event: PointerEvent) => {
+    const over = this.overFox(event);
+    if (!this.stroking) {
+      this.canvas.style.cursor = over ? "grab" : "";
+      return;
+    }
+    // Stroking: keep petting as the hand moves across the fur.
+    if (over && performance.now() - this.lastPet > STROKE_GAP) {
+      this.pet({ x: event.clientX, y: event.clientY });
+    }
+  };
+
+  private readonly onCanvasUp = (event: PointerEvent) => {
+    if (!this.stroking) return;
+    this.stroking = false;
+    this.canvas.style.cursor = this.overFox(event) ? "grab" : "";
+  };
 
   /** Pin an expression (or pass null to release it). For debugging. */
   force(expression: Expression | null): void {
@@ -223,6 +302,18 @@ export class FoxScene {
     this.shown.eyeOpen *= 1 - this.blink(now);
     this.shown.earCock += this.flick(now) * 0.22;
     applyPose(fox, this.shown);
+
+    // Petting: squash under the hand and lean into it.
+    stepSpring(this.squash, dt);
+    const happy = expression === "happy";
+    this.lean = damp(this.lean, happy ? this.leanTarget : 0, happy ? 10 : 4, dt);
+    fox.head.rotation.z += this.lean * -0.16;
+    fox.head.scale.set(
+      1 - this.squash.value * 0.5,
+      1 + this.squash.value,
+      1 - this.squash.value * 0.5,
+    );
+    fox.head.position.y = this.squash.value * 0.9;
 
     const shiftX = (this.gaze.yaw / MAX_YAW) * 0.035;
     const shiftY = (-this.gaze.pitch / MAX_PITCH) * 0.03;

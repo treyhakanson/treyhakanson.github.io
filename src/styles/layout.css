@@ -48,6 +48,45 @@
   height: 100%;
 }
 
+.FoxCanvas {
+  /* Stroke the fox sideways; vertical drags still scroll the page. */
+  touch-action: pan-y;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.FoxCanvas:focus-visible {
+  outline: 3px solid var(--orange-light);
+  outline-offset: -12px;
+  border-radius: 28px;
+}
+
+.FoxHeart {
+  position: absolute;
+  z-index: 1;
+  font-size: 1.7rem;
+  line-height: 1;
+  pointer-events: none;
+  user-select: none;
+  animation: fox-heart 1.1s ease-out forwards;
+}
+
+@keyframes fox-heart {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -80%) scale(1.15);
+  }
+  to {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--drift, 0px)), -420%)
+      rotate(var(--spin, 0deg)) scale(0.9);
+  }
+}
+
 .FoxStage[data-status="loading"] .FoxCanvas {
   visibility: hidden;
 }
