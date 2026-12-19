@@ -20,10 +20,14 @@ export default function FoxCanvas({ onReady, onError }: Props) {
 
     let scene: FoxScene;
     try {
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
       scene = new FoxScene(canvas, {
+        reducedMotion,
         onPet(point) {
           const stage = canvas.parentElement;
-          if (stage) spawnHeart(stage, point);
+          if (stage && !reducedMotion) spawnHeart(stage, point);
         },
       });
     } catch {

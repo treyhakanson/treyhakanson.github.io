@@ -18,13 +18,14 @@ import type { Look, Point } from "./tracking";
 
 const FOV = 28;
 /** Half-extents the camera must keep in view, in head units. */
-const FIT_HALF_HEIGHT = 1.6;
+const FIT_HALF_HEIGHT = 1.7;
 const FIT_HALF_WIDTH = 1.65;
 const MAX_PIXEL_RATIO = 2;
 /** The ears make the head top-heavy; it sits a little low to look centred. */
 const REST_Y = -0.3;
 /** How long after a touch ends the fox keeps looking at it, ms. */
 const TOUCH_LINGER = 1500;
+const REST_LOOK: Look = { yaw: 0, pitch: 0 };
 const BLINK_MS = 150;
 const FLICK_MS = 280;
 /** Minimum gap between pets while stroking, ms. */
@@ -33,6 +34,8 @@ const STROKE_GAP = 170;
 export interface FoxSceneOptions {
   /** Called each time the fox is petted, with where in the viewport. */
   onPet?(point: Point): void;
+  /** Honour prefers-reduced-motion: no idle wander, bobbing or bouncing. */
+  reducedMotion?: boolean;
 }
 
 /** How quickly the face settles into each expression. */
@@ -74,6 +77,7 @@ export class FoxScene {
   private droop = 0;
 
   private readonly onPet: ((point: Point) => void) | undefined;
+  private readonly calm: boolean;
   /** A pointer is down on the fox. */
   private stroking = false;
   private lastPet = 0;
@@ -94,6 +98,7 @@ export class FoxScene {
   constructor(canvas: HTMLCanvasElement, options: FoxSceneOptions = {}) {
     this.canvas = canvas;
     this.onPet = options.onPet;
+    this.calm = options.reducedMotion ?? false;
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
 
@@ -173,7 +178,7 @@ export class FoxScene {
       -1,
       1,
     );
-    pressSpring(this.squash);
+    if (!this.calm) pressSpring(this.squash);
     this.onPet?.(at);
   }
 
@@ -277,7 +282,9 @@ export class FoxScene {
           width: window.innerWidth,
           height: window.innerHeight,
         })
-      : idleLook(seconds);
+      : this.calm
+        ? REST_LOOK
+        : idleLook(seconds);
 
     // The head follows with some weight; the eyes get there first.
     this.look.yaw = damp(this.look.yaw, target.yaw, 7, dt);
@@ -294,13 +301,13 @@ export class FoxScene {
     // A dozing head hangs.
     fox.root.rotation.x = this.look.pitch * (1 - this.droop) + this.droop * 0.2;
     // Breathing: slower and deeper when asleep.
-    const breath = Math.sin(seconds * (1.7 - this.droop * 0.7));
+    const breath = this.calm ? 0 : Math.sin(seconds * (1.7 - this.droop * 0.7));
     fox.root.position.y = REST_Y + breath * (0.022 + this.droop * 0.02);
 
     // Layer the involuntary stuff on top of the expression.
     Object.assign(this.shown, this.pose);
     this.shown.eyeOpen *= 1 - this.blink(now);
-    this.shown.earCock += this.flick(now) * 0.22;
+    if (!this.calm) this.shown.earCock += this.flick(now) * 0.22;
     applyPose(fox, this.shown);
 
     // Petting: squash under the hand and lean into it.
