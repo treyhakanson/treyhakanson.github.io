@@ -32,6 +32,26 @@
   padding: 3rem clamp(1.5rem, 4vw, 4rem) 3rem 1rem;
 }
 
+.FoxStage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.FoxCanvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.FoxStage[data-status="loading"] .FoxCanvas {
+  visibility: hidden;
+}
+
 /* Shown while the 3D fox loads, and instead of it when WebGL is missing. */
 .FoxFallback {
   font-size: clamp(8rem, 26vw, 18rem);

@@ -1,14 +1,13 @@
 import { AppCards } from "./components/AppCards";
 import { Contact } from "./components/Contact";
+import { FoxStage } from "./components/FoxStage";
 
 export function App() {
   return (
     <>
       <main className="Home">
         <section className="Home-fox">
-          <div className="FoxFallback" aria-hidden="true">
-            🦊
-          </div>
+          <FoxStage />
         </section>
         <section className="Home-info">
           <Contact />
