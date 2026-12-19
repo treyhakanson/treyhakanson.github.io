@@ -1,0 +1,74 @@
+/* Tokens and page-level rules. */
+
+:root {
+  --ink: #232323;
+  --muted: #8a8a8a;
+  --orange-deep: #d95d00;
+  --orange-light: #f4a000;
+  --footer: 25px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font: 16px/1.4 "Karla", system-ui, sans-serif;
+}
+
+.Page {
+  min-height: calc(100vh - var(--footer));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 25px;
+}
+
+.Page-fox {
+  margin: 0;
+  font-size: 3rem;
+  line-height: 1.2;
+}
+
+.Contact {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.Contact-name {
+  margin: 0 0 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.Contact-title {
+  margin: 0;
+}
+
+.Contact-links {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.Contact-links a {
+  display: block;
+  color: #bebebe;
+  transition: color 0.15s;
+}
+
+.Contact-links a:hover,
+.Contact-links a:focus-visible {
+  color: var(--orange-deep);
+}
+
+.Footer {
+  height: var(--footer);
+  background: linear-gradient(to right, var(--orange-deep), var(--orange-light));
+}
