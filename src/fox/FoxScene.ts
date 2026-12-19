@@ -9,28 +9,44 @@ import { applyPose, buildFox } from "./buildFox";
 import type { Fox } from "./buildFox";
 import { NEUTRAL } from "./pose";
 import type { Pose } from "./pose";
+import { MAX_PITCH, MAX_YAW, damp, idleLook, lookAt } from "./tracking";
+import type { Look, Point } from "./tracking";
 
 const FOV = 28;
 /** Half-extents the camera must keep in view, in head units. */
 const FIT_HALF_HEIGHT = 1.6;
 const FIT_HALF_WIDTH = 1.65;
 const MAX_PIXEL_RATIO = 2;
+/** The ears make the head top-heavy; it sits a little low to look centred. */
+const REST_Y = -0.3;
+/** How long after a touch ends the fox keeps looking at it, ms. */
+const TOUCH_LINGER = 1500;
 
 /**
  * Owns the renderer, the fox and the frame loop. Constructing it throws when
  * WebGL is unavailable, which callers treat as "show the fallback".
  */
 export class FoxScene {
-  protected readonly canvas: HTMLCanvasElement;
-  protected readonly renderer: WebGLRenderer;
-  protected readonly scene = new Scene();
-  protected readonly camera = new PerspectiveCamera(FOV, 1, 0.1, 50);
-  protected readonly fox: Fox;
-  protected pose: Pose = { ...NEUTRAL };
+  private readonly canvas: HTMLCanvasElement;
+  private readonly renderer: WebGLRenderer;
+  private readonly scene = new Scene();
+  private readonly camera = new PerspectiveCamera(FOV, 1, 0.1, 50);
+  private readonly fox: Fox;
+  private readonly pose: Pose = { ...NEUTRAL };
+
+  private readonly look: Look = { yaw: 0, pitch: 0 };
+  private readonly gaze: Look = { yaw: 0, pitch: 0 };
+  private pointer: Point | null = null;
+  /** When a lifted touch stops counting as "pointing", ms; 0 for never. */
+  private pointerExpires = 0;
 
   private readonly resizeObserver: ResizeObserver;
+  private readonly intersectionObserver: IntersectionObserver;
+  private readonly abort = new AbortController();
   private frame = 0;
   private lastTime = 0;
+  private started = false;
+  private onScreen = true;
   private running = false;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -39,8 +55,7 @@ export class FoxScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
 
     this.fox = buildFox();
-    // The ears make the head top-heavy; nudge it down to sit centred.
-    this.fox.root.position.y = -0.3;
+    this.fox.root.position.y = REST_Y;
     this.scene.add(this.fox.root);
 
     this.scene.add(new HemisphereLight(0xfff4e6, 0xb86a3a, 1.5));
@@ -54,31 +69,67 @@ export class FoxScene {
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     this.resize();
+
+    // Don't spend frames on a fox nobody can see.
+    this.intersectionObserver = new IntersectionObserver(([entry]) => {
+      this.onScreen = entry?.isIntersecting ?? true;
+      this.sync();
+    });
+    this.intersectionObserver.observe(canvas);
+
+    const options = { signal: this.abort.signal, passive: true };
+    document.addEventListener("visibilitychange", () => this.sync(), options);
+    window.addEventListener("pointermove", this.onPointerMove, options);
+    window.addEventListener("pointerdown", this.onPointerMove, options);
+    window.addEventListener("pointerup", this.onPointerEnd, options);
+    window.addEventListener("pointercancel", this.onPointerEnd, options);
+    // The cursor leaving the window altogether.
+    document.documentElement.addEventListener(
+      "pointerleave",
+      () => (this.pointer = null),
+      options,
+    );
   }
 
   start(): void {
-    if (this.running) return;
-    this.running = true;
-    this.lastTime = performance.now();
-    this.frame = requestAnimationFrame(this.tick);
-  }
-
-  stop(): void {
-    this.running = false;
-    cancelAnimationFrame(this.frame);
+    this.started = true;
+    this.sync();
   }
 
   dispose(): void {
-    this.stop();
+    this.started = false;
+    this.sync();
+    this.abort.abort();
     this.resizeObserver.disconnect();
+    this.intersectionObserver.disconnect();
     this.fox.dispose();
     this.renderer.dispose();
   }
 
-  /** Advance the fox by `dt` seconds. `now` is in milliseconds. */
-  protected update(_dt: number, _now: number): void {
-    applyPose(this.fox, this.pose);
+  /** Run the loop only while started, on screen and in a visible tab. */
+  private sync(): void {
+    const should = this.started && this.onScreen && !document.hidden;
+    if (should === this.running) return;
+    this.running = should;
+    if (should) {
+      this.lastTime = performance.now();
+      this.frame = requestAnimationFrame(this.tick);
+    } else {
+      cancelAnimationFrame(this.frame);
+    }
   }
+
+  private readonly onPointerMove = (event: PointerEvent) => {
+    this.pointer = { x: event.clientX, y: event.clientY };
+    this.pointerExpires = 0;
+  };
+
+  private readonly onPointerEnd = (event: PointerEvent) => {
+    // A mouse stays where it is; a finger is gone once it lifts.
+    if (event.pointerType !== "mouse") {
+      this.pointerExpires = performance.now() + TOUCH_LINGER;
+    }
+  };
 
   private readonly tick = (now: number) => {
     if (!this.running) return;
@@ -89,6 +140,44 @@ export class FoxScene {
     this.renderer.render(this.scene, this.camera);
     this.frame = requestAnimationFrame(this.tick);
   };
+
+  /** Advance the fox by `dt` seconds. `now` is in milliseconds. */
+  private update(dt: number, now: number): void {
+    const seconds = now / 1000;
+    const { fox } = this;
+
+    if (this.pointerExpires && now > this.pointerExpires) {
+      this.pointer = null;
+      this.pointerExpires = 0;
+    }
+
+    const target = this.pointer
+      ? lookAt(this.pointer, this.canvas.getBoundingClientRect(), {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        })
+      : idleLook(seconds);
+
+    // The head follows with some weight; the eyes get there first.
+    this.look.yaw = damp(this.look.yaw, target.yaw, 7, dt);
+    this.look.pitch = damp(this.look.pitch, target.pitch, 7, dt);
+    this.gaze.yaw = damp(this.gaze.yaw, target.yaw, 18, dt);
+    this.gaze.pitch = damp(this.gaze.pitch, target.pitch, 18, dt);
+
+    fox.root.rotation.y = this.look.yaw;
+    fox.root.rotation.x = this.look.pitch;
+    // Breathing.
+    fox.root.position.y = REST_Y + Math.sin(seconds * 1.7) * 0.022;
+
+    applyPose(fox, this.pose);
+
+    const shiftX = (this.gaze.yaw / MAX_YAW) * 0.035;
+    const shiftY = (-this.gaze.pitch / MAX_PITCH) * 0.03;
+    fox.eyes.left.position.x = fox.eyeRest.left.x + shiftX;
+    fox.eyes.right.position.x = fox.eyeRest.right.x + shiftX;
+    fox.eyes.left.position.y = fox.eyeRest.left.y + shiftY;
+    fox.eyes.right.position.y = fox.eyeRest.right.y + shiftY;
+  }
 
   private resize(): void {
     const width = this.canvas.clientWidth;

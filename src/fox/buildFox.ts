@@ -23,6 +23,8 @@ export interface Fox {
   head: Group;
   ears: { left: Group; right: Group };
   eyes: { left: Group; right: Group };
+  /** Where each eye sits when looking straight ahead. */
+  eyeRest: { left: Vector3; right: Vector3 };
   eyeBalls: { left: Mesh; right: Mesh };
   eyeArcs: { left: Mesh; right: Mesh };
   brows: { left: Mesh; right: Mesh };
@@ -103,13 +105,13 @@ export function buildFox(): Fox {
 
     const tip = new Mesh(cone, cream);
     tip.position.set(side * 1.04, -0.4, 0.12);
-    tip.scale.set(0.38, 0.9, 0.32);
+    tip.scale.set(0.46, 0.86, 0.4);
     tip.rotation.z = side * -1.9;
     head.add(tip);
 
     const tuft = new Mesh(cone, cream);
     tuft.position.set(side * 0.88, -0.64, 0.14);
-    tuft.scale.set(0.34, 0.74, 0.3);
+    tuft.scale.set(0.42, 0.7, 0.36);
     tuft.rotation.z = side * -2.35;
     head.add(tuft);
   }
@@ -224,6 +226,10 @@ export function buildFox(): Fox {
     head,
     ears,
     eyes: { left: leftEye.group, right: rightEye.group },
+    eyeRest: {
+      left: leftEye.group.position.clone(),
+      right: rightEye.group.position.clone(),
+    },
     eyeBalls: { left: leftEye.eyeBall, right: rightEye.eyeBall },
     eyeArcs: { left: leftEye.arc, right: rightEye.arc },
     brows,
