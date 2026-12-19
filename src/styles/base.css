@@ -1,8 +1,10 @@
 /* Tokens and page-level rules. */
 
 :root {
-  --ink: #232323;
-  --muted: #8a8a8a;
+  --ink: #2a1c12;
+  --muted: #8c7a6c;
+  --paper: #fff8f0;
+  --card: #ffffff;
   --orange-deep: #d95d00;
   --orange-light: #f4a000;
   --footer: 25px;
@@ -14,58 +16,55 @@
 
 body {
   margin: 0;
+  background: var(--paper);
   color: var(--ink);
   font: 16px/1.4 "Karla", system-ui, sans-serif;
-}
-
-.Page {
-  min-height: calc(100vh - var(--footer));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 25px;
-}
-
-.Page-fox {
-  margin: 0;
-  font-size: 3rem;
-  line-height: 1.2;
-}
-
-.Contact {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  -webkit-font-smoothing: antialiased;
 }
 
 .Contact-name {
-  margin: 0 0 0.5rem;
-  font-size: 1.5rem;
+  margin: 0;
+  font-size: clamp(2.4rem, 5vw, 4rem);
   font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
 }
 
 .Contact-title {
-  margin: 0;
+  margin: 0.6rem 0 0;
+  color: var(--orange-deep);
+  font-size: clamp(1.05rem, 1.6vw, 1.3rem);
+  font-weight: 700;
 }
 
 .Contact-links {
   display: flex;
-  gap: 8px;
-  margin: 8px 0 0;
+  gap: 10px;
+  margin: 1.1rem 0 0;
   padding: 0;
   list-style: none;
 }
 
 .Contact-links a {
-  display: block;
-  color: #bebebe;
-  transition: color 0.15s;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 4px rgba(90, 45, 0, 0.12);
+  color: var(--ink);
+  transition:
+    color 0.15s,
+    background 0.15s,
+    transform 0.15s;
 }
 
 .Contact-links a:hover,
 .Contact-links a:focus-visible {
-  color: var(--orange-deep);
+  background: var(--orange-deep);
+  color: #fff;
+  transform: translateY(-2px);
 }
 
 .Footer {
