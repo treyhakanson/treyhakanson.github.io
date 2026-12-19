@@ -24,6 +24,10 @@ export default function FoxCanvas({ onReady, onError }: Props) {
       return;
     }
     scene.start();
+    // Handy in the console while developing: __fox.force("happy").
+    if (import.meta.env.DEV) {
+      (window as unknown as { __fox?: FoxScene }).__fox = scene;
+    }
     onReady();
     return () => scene.dispose();
   }, [onReady, onError]);

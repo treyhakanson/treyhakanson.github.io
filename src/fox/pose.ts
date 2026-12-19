@@ -40,3 +40,70 @@ export const NEUTRAL: Pose = {
   blush: 0,
   headTilt: 0,
 };
+
+export type Expression = "neutral" | "curious" | "surprised" | "happy" | "sleepy";
+
+export const EXPRESSIONS: Record<Expression, Pose> = {
+  neutral: NEUTRAL,
+  // Head cocked, one ear up: "what are you doing?"
+  curious: {
+    ...NEUTRAL,
+    eyeOpen: 1.12,
+    browRaise: 0.05,
+    browTilt: 0.12,
+    earBack: -0.12,
+    earCock: 0.28,
+    mouthCurve: 0.2,
+    headTilt: 0.2,
+  },
+  // Wide eyes, ears bolt upright, mouth open.
+  surprised: {
+    ...NEUTRAL,
+    eyeOpen: 1.5,
+    browRaise: 0.11,
+    earSpread: -0.14,
+    earBack: -0.22,
+    mouthCurve: 0.1,
+    mouthOpen: 0.75,
+  },
+  // Being petted: eyes squeezed into arcs, ears flat, big grin, blush.
+  happy: {
+    ...NEUTRAL,
+    eyeSmile: 1,
+    browRaise: 0.04,
+    earSpread: 0.28,
+    earBack: 0.5,
+    mouthCurve: 1.15,
+    mouthOpen: 0.6,
+    blush: 1,
+  },
+  // Nodding off.
+  sleepy: {
+    ...NEUTRAL,
+    eyeOpen: 0.26,
+    browRaise: -0.04,
+    browTilt: -0.1,
+    earSpread: 0.3,
+    earBack: 0.2,
+    mouthCurve: 0.25,
+    headTilt: -0.08,
+  },
+};
+
+const KEYS = Object.keys(NEUTRAL) as (keyof Pose)[];
+
+/**
+ * Ease `current` toward `target` in place. Frame-rate independent: most of
+ * the distance is covered in about 1/lambda seconds.
+ */
+export function dampPose(
+  current: Pose,
+  target: Pose,
+  lambda: number,
+  dt: number,
+): void {
+  const t = 1 - Math.exp(-lambda * dt);
+  for (const key of KEYS) {
+    current[key] += (target[key] - current[key]) * t;
+  }
+}

@@ -7,8 +7,10 @@ import {
 } from "three";
 import { applyPose, buildFox } from "./buildFox";
 import type { Fox } from "./buildFox";
-import { NEUTRAL } from "./pose";
-import type { Pose } from "./pose";
+import { createMood, expressionAt, nudged, pointerMoved } from "./mood";
+import type { Mood } from "./mood";
+import { EXPRESSIONS, NEUTRAL, dampPose } from "./pose";
+import type { Expression, Pose } from "./pose";
 import { MAX_PITCH, MAX_YAW, damp, idleLook, lookAt } from "./tracking";
 import type { Look, Point } from "./tracking";
 
@@ -21,6 +23,17 @@ const MAX_PIXEL_RATIO = 2;
 const REST_Y = -0.3;
 /** How long after a touch ends the fox keeps looking at it, ms. */
 const TOUCH_LINGER = 1500;
+const BLINK_MS = 150;
+const FLICK_MS = 280;
+
+/** How quickly the face settles into each expression. */
+const POSE_SPEED: Record<Expression, number> = {
+  neutral: 7,
+  curious: 6,
+  surprised: 22,
+  happy: 14,
+  sleepy: 2.5,
+};
 
 /**
  * Owns the renderer, the fox and the frame loop. Constructing it throws when
@@ -32,13 +45,24 @@ export class FoxScene {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FOV, 1, 0.1, 50);
   private readonly fox: Fox;
+  /** The eased expression, before blinks and flicks are layered on. */
   private readonly pose: Pose = { ...NEUTRAL };
+  /** What is actually drawn this frame. */
+  private readonly shown: Pose = { ...NEUTRAL };
+  private mood: Mood = createMood(performance.now());
+  private nextBlink = performance.now() + 2000;
+  private nextFlick = performance.now() + 5000;
+  private lastMove = 0;
+  /** Debugging aid: hold one expression regardless of mood. */
+  private forced: Expression | null = null;
 
   private readonly look: Look = { yaw: 0, pitch: 0 };
   private readonly gaze: Look = { yaw: 0, pitch: 0 };
   private pointer: Point | null = null;
   /** When a lifted touch stops counting as "pointing", ms; 0 for never. */
   private pointerExpires = 0;
+  /** 0 awake .. 1 nodding off; eased separately so the head sinks slowly. */
+  private droop = 0;
 
   private readonly resizeObserver: ResizeObserver;
   private readonly intersectionObserver: IntersectionObserver;
@@ -83,6 +107,9 @@ export class FoxScene {
     window.addEventListener("pointerdown", this.onPointerMove, options);
     window.addEventListener("pointerup", this.onPointerEnd, options);
     window.addEventListener("pointercancel", this.onPointerEnd, options);
+    const nudge = () => (this.mood = nudged(this.mood, performance.now()));
+    window.addEventListener("scroll", nudge, options);
+    window.addEventListener("keydown", nudge, options);
     // The cursor leaving the window altogether.
     document.documentElement.addEventListener(
       "pointerleave",
@@ -106,6 +133,11 @@ export class FoxScene {
     this.renderer.dispose();
   }
 
+  /** Pin an expression (or pass null to release it). For debugging. */
+  force(expression: Expression | null): void {
+    this.forced = expression;
+  }
+
   /** Run the loop only while started, on screen and in a visible tab. */
   private sync(): void {
     const should = this.started && this.onScreen && !document.hidden;
@@ -120,7 +152,17 @@ export class FoxScene {
   }
 
   private readonly onPointerMove = (event: PointerEvent) => {
-    this.pointer = { x: event.clientX, y: event.clientY };
+    const now = performance.now();
+    const next = { x: event.clientX, y: event.clientY };
+    const elapsed = now - this.lastMove;
+    // Too-short gaps make speed meaningless; long ones aren't one movement.
+    const speed =
+      this.pointer && elapsed > 4 && elapsed < 200
+        ? Math.hypot(next.x - this.pointer.x, next.y - this.pointer.y) / elapsed
+        : 0;
+    this.mood = pointerMoved(this.mood, speed, now);
+    this.lastMove = now;
+    this.pointer = next;
     this.pointerExpires = 0;
   };
 
@@ -164,12 +206,23 @@ export class FoxScene {
     this.gaze.yaw = damp(this.gaze.yaw, target.yaw, 18, dt);
     this.gaze.pitch = damp(this.gaze.pitch, target.pitch, 18, dt);
 
-    fox.root.rotation.y = this.look.yaw;
-    fox.root.rotation.x = this.look.pitch;
-    // Breathing.
-    fox.root.position.y = REST_Y + Math.sin(seconds * 1.7) * 0.022;
+    const expression = this.forced ?? expressionAt(this.mood, now);
+    const sleepy = expression === "sleepy";
+    dampPose(this.pose, EXPRESSIONS[expression], POSE_SPEED[expression], dt);
+    this.droop = damp(this.droop, sleepy ? 1 : 0, 2.5, dt);
 
-    applyPose(fox, this.pose);
+    fox.root.rotation.y = this.look.yaw * (1 - this.droop * 0.6);
+    // A dozing head hangs.
+    fox.root.rotation.x = this.look.pitch * (1 - this.droop) + this.droop * 0.2;
+    // Breathing: slower and deeper when asleep.
+    const breath = Math.sin(seconds * (1.7 - this.droop * 0.7));
+    fox.root.position.y = REST_Y + breath * (0.022 + this.droop * 0.02);
+
+    // Layer the involuntary stuff on top of the expression.
+    Object.assign(this.shown, this.pose);
+    this.shown.eyeOpen *= 1 - this.blink(now);
+    this.shown.earCock += this.flick(now) * 0.22;
+    applyPose(fox, this.shown);
 
     const shiftX = (this.gaze.yaw / MAX_YAW) * 0.035;
     const shiftY = (-this.gaze.pitch / MAX_PITCH) * 0.03;
@@ -177,6 +230,28 @@ export class FoxScene {
     fox.eyes.right.position.x = fox.eyeRest.right.x + shiftX;
     fox.eyes.left.position.y = fox.eyeRest.left.y + shiftY;
     fox.eyes.right.position.y = fox.eyeRest.right.y + shiftY;
+  }
+
+  /** 0 = eyes as posed, 1 = fully shut; a quick dip every few seconds. */
+  private blink(now: number): number {
+    if (now < this.nextBlink) return 0;
+    const t = (now - this.nextBlink) / BLINK_MS;
+    if (t >= 1) {
+      this.nextBlink = now + 1800 + Math.random() * 4200;
+      return 0;
+    }
+    return Math.sin(t * Math.PI);
+  }
+
+  /** An occasional ear twitch, 0..1. */
+  private flick(now: number): number {
+    if (now < this.nextFlick) return 0;
+    const t = (now - this.nextFlick) / FLICK_MS;
+    if (t >= 1) {
+      this.nextFlick = now + 3500 + Math.random() * 6000;
+      return 0;
+    }
+    return Math.sin(t * Math.PI);
   }
 
   private resize(): void {
