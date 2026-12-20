@@ -47,8 +47,10 @@ RINGS = [
     (-0.30, [(0, 0.92), (0.52, 0.82), (0.88, 0.50), (1.00, 0.02), (0.95, -0.42), (0.55, -0.78), (0, -0.86)]),
     (0.10, [(0, 0.95), (0.52, 0.85), (0.90, 0.50), (1.04, 0.00), (1.05, -0.45), (0.60, -0.82), (0, -0.88)]),
     (0.45, [(0, 0.88), (0.48, 0.78), (0.82, 0.42), (0.95, -0.02), (0.92, -0.45), (0.52, -0.78), (0, -0.84)]),
-    (0.72, [(0, 0.62), (0.38, 0.55), (0.66, 0.28), (0.74, -0.05), (0.68, -0.42), (0.40, -0.66), (0, -0.70)]),
-    (0.86, [(0, 0.40), (0.30, 0.36), (0.50, 0.16), (0.56, -0.10), (0.50, -0.36), (0.28, -0.50), (0, -0.52)]),
+    # These two rings frame the eyes: the face between their second and third
+    # points is a near-frontal panel that the eye socket is pressed into.
+    (0.72, [(0, 0.64), (0.28, 0.57), (0.71, 0.35), (0.76, -0.05), (0.68, -0.42), (0.40, -0.66), (0, -0.70)]),
+    (0.84, [(0, 0.22), (0.18, 0.10), (0.61, -0.07), (0.64, -0.20), (0.54, -0.40), (0.28, -0.52), (0, -0.54)]),
     (0.96, [(0, 0.10), (0.16, 0.06), (0.30, -0.04), (0.36, -0.20), (0.33, -0.34), (0.20, -0.43), (0, -0.45)]),
     (1.20, [(0, -0.10), (0.12, -0.12), (0.22, -0.19), (0.26, -0.28), (0.23, -0.37), (0.13, -0.42), (0, -0.43)]),
     (1.42, [(0, -0.20), (0.08, -0.21), (0.14, -0.25), (0.16, -0.30), (0.14, -0.36), (0.08, -0.40), (0, -0.41)]),
@@ -63,10 +65,14 @@ FRONT_TIP = (0, -0.31, 1.50)
 # between ring points s and s+1. Each step is (centre, scale of the starting
 # face about that centre).
 EAR = (2, 1), [
-    ((0.70, 1.00, -0.12), (1.50, 0.45, 0.60)),
-    ((0.80, 1.34, -0.17), (1.10, 0.30, 0.42)),
-    ((0.90, 1.72, -0.22), (0.16, 0.05, 0.12)),
+    ((0.69, 0.97, -0.10), (2.05, 0.40, 0.75)),
+    ((0.78, 1.30, -0.13), (1.40, 0.28, 0.52)),
+    ((0.90, 1.74, -0.17), (0.10, 0.04, 0.12)),
 ]
+# The front of each ear is inset by this much to leave an orange rim around
+# the dark inside, which is pressed in slightly.
+EAR_RIM = 0.07
+EAR_HOLLOW = 0.05
 TUFTS = [
     ((2, 3), [((1.28, -0.14, -0.12), (0.65, 0.65, 0.65)), ((1.55, 0.0, -0.22), (0.1, 0.1, 0.1))]),
     ((3, 3), [((1.25, -0.32, 0.20), (0.65, 0.65, 0.65)), ((1.55, -0.42, 0.10), (0.1, 0.1, 0.1))]),
@@ -83,9 +89,12 @@ JAW_RINGS = [
 ]
 JAW_TIP = (0, -0.44, 1.45)
 
-# Eyes are dropped onto the finished surface at these (x, y) positions.
-EYE = ((0.38, 0.14), (0.15, 0.21, 0.08))
-GLINTS = [((-0.035, 0.085, 0.066), (0.034, 0.042, 0.02)), ((0.04, -0.06, 0.068), (0.016, 0.018, 0.01))]
+# Each eye sits in a socket pressed into this cage face (right side).
+EYE_FACE = (5, 1)
+EYE_SOCKET_RIM = 0.045
+EYE_SOCKET_DEPTH = 0.10
+EYE_RADII = (0.14, 0.195, 0.075)
+GLINTS = [((-0.032, 0.075, 0.058), (0.03, 0.038, 0.018)), ((0.036, -0.055, 0.06), (0.015, 0.017, 0.01))]
 
 NOSE = ((0, -0.21, 1.47), (0.15, 0.11, 0.10))
 TONGUE = ((0, -0.385, 0.95), (0.10, 0.035, 0.24))
@@ -200,26 +209,51 @@ def build_head(scene):
         face = bm.faces.new((rows[-1][j], rows[-1][(j + 1) % 12], front))
         face.material_index = CREAM
 
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    sockets = {}
     for sign in (1, -1):
         def at(key):
             k, s = key
             return quads[(k, s if sign == 1 else 11 - s)]
 
+        # Eye socket: inset the eye panel and press the middle in.
+        socket = at(EYE_FACE)
+        bmesh.ops.inset_individual(
+            bm, faces=[socket], thickness=EYE_SOCKET_RIM, depth=-EYE_SOCKET_DEPTH
+        )
+        sockets[sign] = socket
+
+        base = set(at(EAR[0]).verts)
         _, sides = extrude(bm, at(EAR[0]), EAR[1], sign, tag=ear_layer)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        # Dark inside the ear: the forward-facing faces above the base band.
-        for face in sides[1] + sides[2]:
-            if face.normal.y < -0.4:
-                face.material_index = DARK
+        bm.normal_update()
+        # The whole front of the ear is dark inside an orange rim.
+        front = [f for ring in sides for f in ring if f.normal.y < -0.4]
+        rim = bmesh.ops.inset_region(
+            bm, faces=front, thickness=EAR_RIM, depth=-EAR_HOLLOW,
+            use_boundary=True, use_even_offset=True,
+        )["faces"]
+        for face in front:
+            face.material_index = DARK
+        for face in front + rim:
+            for v in face.verts:
+                if v not in base:
+                    v[ear_layer] = 1 if sign == 1 else 2
 
         for key, steps in TUFTS:
             tip, sides = extrude(bm, at(key), steps, sign)
             for face in [tip] + [f for ring in sides for f in ring]:
                 face.material_index = CREAM
 
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.normal_update()
+    anchors = {
+        sign: (face.calc_center_median(), face.normal.copy())
+        for sign, face in sockets.items()
+    }
     head = finish(scene, "FoxHead", bm)
     add_ear_keys(head)
-    return head
+    return head, anchors
 
 
 # Ears hinge about this point (right ear; mirrored for the left).
@@ -237,6 +271,8 @@ def add_ear_keys(head):
 
     def key(name, turn):
         block = head.shape_key_add(name=name)
+        # New keys can start switched on; the rest pose is all keys off.
+        block.value = 0.0
         for i, side in enumerate(sides):
             if not side:
                 continue
@@ -297,20 +333,19 @@ def build_ball(scene, name, placement, colour, origin=(0, 0, 0)):
     return obj
 
 
-def build_eye(scene, head, name, sign):
-    """A glossy oval lying on the smoothed surface, facing along its normal."""
-    (x, y), radii = EYE
+def build_eye(scene, head, name, anchor):
+    """A glossy oval resting in the bottom of its socket."""
+    centre, normal = anchor
     depsgraph = scene.view_layers[0].depsgraph
     depsgraph.update()
     smooth = head.evaluated_get(depsgraph)
-    hit, location, normal, _ = smooth.ray_cast(P(sign * x, y, 3), Vector((0, 1, 0)))
+    hit, location, _, _ = smooth.ray_cast(centre + normal, -normal)
     if not hit:
         raise RuntimeError("eye ray missed the head")
-    eye = build_ball(scene, name, ((0, 0, 0), radii), BLACK)
+    eye = build_ball(scene, name, ((0, 0, 0), EYE_RADII), BLACK)
     eye.location = location + normal * 0.02
-    # Face forward, turned outwards a little with the surface but not tipped
-    # back with it, so the eyes stay upright on the slope of the face.
-    facing = Vector((normal.x * 0.45, -1, 0)).normalized()
+    # Follow the socket, but turned a little more towards the viewer.
+    facing = (normal + Vector((0, -1, 0))).normalized()
     eye.rotation_euler = facing.to_track_quat("-Y", "Z").to_euler()
     for i, (offset, size) in enumerate(GLINTS):
         glint = build_ball(scene, f"{name}Glint{i}", (offset, size), WHITE)
@@ -321,7 +356,7 @@ def build_eye(scene, head, name, sign):
 
 def build():
     scene = fox_scene()
-    head = build_head(scene)
+    head, sockets = build_head(scene)
     jaw = build_jaw(scene)
     nose = build_ball(scene, "FoxNose", NOSE, BLACK)
     tongue = build_ball(scene, "FoxTongue", TONGUE, PINK, origin=JAW_PIVOT)
@@ -329,8 +364,8 @@ def build():
     nose.parent = head
     tongue.parent = jaw
     scene.view_layers[0].update()
-    build_eye(scene, head, "FoxEyeL", -1)
-    build_eye(scene, head, "FoxEyeR", 1)
+    build_eye(scene, head, "FoxEyeL", sockets[-1])
+    build_eye(scene, head, "FoxEyeR", sockets[1])
     return scene
 
 

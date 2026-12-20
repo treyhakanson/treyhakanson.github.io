@@ -322,8 +322,8 @@ export class FoxScene {
     );
     fox.head.position.y = this.squash.value * 0.9;
 
-    const shiftX = (this.gaze.yaw / MAX_YAW) * 0.035;
-    const shiftY = (-this.gaze.pitch / MAX_PITCH) * 0.03;
+    const shiftX = (this.gaze.yaw / MAX_YAW) * 0.016;
+    const shiftY = (-this.gaze.pitch / MAX_PITCH) * 0.014;
     fox.eyes.left.position.x = fox.eyeRest.left.x + shiftX;
     fox.eyes.right.position.x = fox.eyeRest.right.x + shiftX;
     fox.eyes.left.position.y = fox.eyeRest.left.y + shiftY;
