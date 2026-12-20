@@ -51,9 +51,9 @@ RINGS = [
     # points is a near-frontal panel that the eye socket is pressed into.
     (0.72, [(0, 0.64), (0.28, 0.57), (0.71, 0.35), (0.76, -0.05), (0.68, -0.42), (0.40, -0.66), (0, -0.70)]),
     (0.84, [(0, 0.22), (0.18, 0.10), (0.61, -0.07), (0.64, -0.20), (0.54, -0.40), (0.28, -0.52), (0, -0.54)]),
-    (0.96, [(0, 0.10), (0.16, 0.06), (0.30, -0.04), (0.36, -0.20), (0.33, -0.34), (0.20, -0.43), (0, -0.45)]),
-    (1.20, [(0, -0.10), (0.12, -0.12), (0.22, -0.19), (0.26, -0.28), (0.23, -0.37), (0.13, -0.42), (0, -0.43)]),
-    (1.42, [(0, -0.20), (0.08, -0.21), (0.14, -0.25), (0.16, -0.30), (0.14, -0.36), (0.08, -0.40), (0, -0.41)]),
+    (0.96, [(0, 0.10), (0.16, 0.06), (0.30, -0.04), (0.36, -0.20), (0.33, -0.33), (0.22, -0.37), (0, -0.37)]),
+    (1.20, [(0, -0.10), (0.12, -0.12), (0.22, -0.19), (0.26, -0.28), (0.23, -0.34), (0.15, -0.37), (0, -0.37)]),
+    (1.42, [(0, -0.20), (0.08, -0.21), (0.14, -0.25), (0.16, -0.30), (0.14, -0.34), (0.09, -0.37), (0, -0.37)]),
 ]
 # Ring spans from here forward are the snout.
 SNOUT_FROM = 7
@@ -80,14 +80,18 @@ TUFTS = [
 ]
 
 # Lower jaw: rings of (z, half width, top y, bottom y), hinged at JAW_PIVOT.
+# The snout rings above stop at the mouth line (y = -0.37); the jaw is the
+# lower half of the same snout, as wide as the snout is there, so closed the
+# two read as one form. Its back end is buried in the head, and its underside
+# carries on the line of the chin.
 JAW_PIVOT = (0, -0.40, 0.45)
 JAW_RINGS = [
-    (0.50, 0.30, -0.40, -0.64),
-    (0.88, 0.28, -0.40, -0.60),
-    (1.20, 0.19, -0.40, -0.54),
-    (1.38, 0.11, -0.40, -0.48),
+    (0.55, 0.36, -0.385, -0.62),
+    (0.96, 0.335, -0.385, -0.50),
+    (1.20, 0.235, -0.385, -0.47),
+    (1.37, 0.16, -0.385, -0.45),
 ]
-JAW_TIP = (0, -0.44, 1.45)
+JAW_TIP = (0, -0.41, 1.44)
 
 # Each eye sits in a socket pressed into this cage face (right side).
 EYE_FACE = (5, 1)
@@ -97,7 +101,7 @@ EYE_RADII = (0.14, 0.195, 0.075)
 GLINTS = [((-0.032, 0.075, 0.058), (0.03, 0.038, 0.018)), ((0.036, -0.055, 0.06), (0.015, 0.017, 0.01))]
 
 NOSE = ((0, -0.21, 1.47), (0.15, 0.11, 0.10))
-TONGUE = ((0, -0.385, 0.95), (0.10, 0.035, 0.24))
+TONGUE = ((0, -0.40, 0.98), (0.10, 0.022, 0.24))
 
 
 def fox_scene():
@@ -296,8 +300,8 @@ def build_jaw(scene):
     pivot = P(*JAW_PIVOT)
     rows = []
     for z, w, top, bottom in JAW_RINGS:
-        mid = (top + bottom) / 2
-        half = [(0, top), (w * 0.7, top), (w, mid), (w * 0.7, bottom), (0, bottom)]
+        # Widest right under the mouth line, where it meets the snout.
+        half = [(0, top), (w * 0.85, top), (w, top - 0.02), (w * 0.6, bottom), (0, bottom)]
         row = []
         for j in range(8):
             x, y = half[j] if j <= 4 else half[8 - j]
