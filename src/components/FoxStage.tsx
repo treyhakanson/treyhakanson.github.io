@@ -6,8 +6,8 @@ const FoxCanvas = lazy(() => import("./FoxCanvas"));
 type Status = "loading" | "ready" | "failed";
 
 /**
- * The fox's slot in the layout. Shows the emoji until the 3D head has drawn
- * its first frame, and keeps showing it if WebGL is unavailable.
+ * The fox's slot in the layout. Stays empty until the 3D head has drawn its
+ * first frame, then pops it in. Shows the emoji only if WebGL is unavailable.
  */
 export function FoxStage() {
   const [status, setStatus] = useState<Status>("loading");
@@ -16,7 +16,7 @@ export function FoxStage() {
 
   return (
     <div className="FoxStage" data-status={status}>
-      {status !== "ready" && (
+      {status === "failed" && (
         <div className="FoxFallback" aria-hidden="true">
           🦊
         </div>
