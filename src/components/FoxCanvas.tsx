@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { loadFox } from "../fox/buildFox";
 import { FoxScene } from "../fox/FoxScene";
 import { spawnHeart } from "../fox/petting";
 
@@ -18,32 +19,42 @@ export default function FoxCanvas({ onReady, onError }: Props) {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    let scene: FoxScene;
-    try {
-      const reducedMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
-      scene = new FoxScene(canvas, {
-        reducedMotion,
-        onPet(point) {
-          const stage = canvas.parentElement;
-          if (stage && !reducedMotion) spawnHeart(stage, point);
-        },
+    let scene: FoxScene | null = null;
+    let cancelled = false;
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+
+    loadFox()
+      .then((fox) => {
+        if (cancelled) {
+          fox.dispose();
+          return;
+        }
+        // Throws without WebGL, which lands in the catch below.
+        scene = new FoxScene(canvas, fox, {
+          reducedMotion,
+          onPet(point) {
+            const stage = canvas.parentElement;
+            if (stage && !reducedMotion) spawnHeart(stage, point);
+          },
+        });
+        sceneRef.current = scene;
+        scene.start();
+        // Handy in the console while developing: __fox.force("happy").
+        if (import.meta.env.DEV) {
+          (window as unknown as { __fox?: FoxScene }).__fox = scene;
+        }
+        onReady();
+      })
+      .catch(() => {
+        if (!cancelled) onError();
       });
-    } catch {
-      onError();
-      return;
-    }
-    sceneRef.current = scene;
-    scene.start();
-    // Handy in the console while developing: __fox.force("happy").
-    if (import.meta.env.DEV) {
-      (window as unknown as { __fox?: FoxScene }).__fox = scene;
-    }
-    onReady();
+
     return () => {
+      cancelled = true;
       sceneRef.current = null;
-      scene.dispose();
+      scene?.dispose();
     };
   }, [onReady, onError]);
 

@@ -1,49 +1,20 @@
 import {
-  BufferGeometry,
   CircleGeometry,
-  Color,
-  Euler,
-  Float32BufferAttribute,
   Group,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Quaternion,
-  SphereGeometry,
+  Raycaster,
   TorusGeometry,
   Vector3,
 } from "three";
-import type { BufferAttribute, Material } from "three";
-import {
-  BLUSH,
-  CELL,
-  EAR_BASE,
-  EYE,
-  HEAD_BOUNDS,
-  JAW_BOUNDS,
-  JAW_PIVOT,
-  NOSE,
-  earWeight,
-  headField,
-  headPaint,
-  jawField,
-  jawPaint,
-} from "./foxShape";
-import type { Anchor, Paint } from "./foxShape";
+import type { BufferGeometry, Material, Object3D } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import modelUrl from "./fox.glb?url";
 import type { Pose } from "./pose";
-import { gradient } from "./sdf";
-import type { Field } from "./sdf";
-import { surfaceNets } from "./surfaceNets";
-import type { Bounds } from "./surfaceNets";
 
 type Side = "left" | "right";
-
-/** The vertices one ear moves, and how much each follows it. */
-interface EarRig {
-  pivot: Vector3;
-  indices: Uint32Array;
-  weights: Float32Array;
-}
 
 /** The fox, plus handles on every part an expression moves. */
 export interface Fox {
@@ -51,266 +22,133 @@ export interface Fox {
   root: Group;
   /** Everything that tilts and squashes together. */
   head: Group;
-  /** The one-piece head skin; its ear vertices are bent by poses. */
-  skin: Mesh;
-  restPositions: Float32Array;
-  restNormals: Float32Array;
-  ears: Record<Side, EarRig>;
+  /** The head's meshes, which carry the ear shape keys. */
+  skins: Mesh[];
   /** Hinged at the back of the mouth; rotates down to open. */
-  jaw: Group;
-  eyes: Record<Side, Group>;
+  jaw: Object3D;
+  eyes: Record<Side, Object3D>;
   /** Where each eye sits when looking straight ahead. */
   eyeRest: Record<Side, Vector3>;
-  eyeBalls: Record<Side, Group>;
   eyeArcs: Record<Side, Mesh>;
   blush: MeshBasicMaterial;
   /** Free every geometry and material. */
   dispose(): void;
 }
 
-const ORANGE = new Color(0xf2751a);
-const CREAM = new Color(0xfff0d9);
-const BROWN = new Color(0x3b1d0f);
-const MOUTH = new Color(0x6b1f24);
 const BLACK = 0x1c1412;
 const PINK = 0xff7a8a;
-
+/** Where on the face the blush goes, looking at it from the front. */
+const BLUSH_AT = { x: 0.72, y: -0.22 };
 const FORWARD = new Vector3(0, 0, 1);
 
-/** Mesh a field into one skin, with normals and painted vertex colours. */
-function sculpt(
-  field: Field,
-  bounds: Bounds,
-  paint: (x: number, y: number, z: number, ny: number) => Paint,
-): BufferGeometry {
-  const { positions, indices } = surfaceNets(field, bounds, CELL);
-  const normals = new Float32Array(positions.length);
-  const colors = new Float32Array(positions.length);
-  const color = new Color();
-
-  for (let i = 0; i < positions.length; i += 3) {
-    const x = positions[i]!;
-    const y = positions[i + 1]!;
-    const z = positions[i + 2]!;
-    const [nx, ny, nz] = gradient(field, x, y, z);
-    normals.set([nx, ny, nz], i);
-
-    const { cream, dark, mouth } = paint(x, y, z, ny);
-    color.copy(ORANGE).lerp(CREAM, cream).lerp(BROWN, dark).lerp(MOUTH, mouth);
-    colors.set([color.r, color.g, color.b], i);
-  }
-
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
-  geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
-  geometry.setIndex(indices);
-  return geometry;
-}
-
-/** Which head vertices each ear owns. */
-function rigEars(positions: ArrayLike<number>): Record<Side, EarRig> {
-  const found: Record<Side, { indices: number[]; weights: number[] }> = {
-    left: { indices: [], weights: [] },
-    right: { indices: [], weights: [] },
-  };
-  for (let i = 0; i < positions.length; i += 3) {
-    const x = positions[i]!;
-    const weight = earWeight(x, positions[i + 1]!, positions[i + 2]!);
-    if (weight <= 0) continue;
-    const side = found[x < 0 ? "left" : "right"];
-    side.indices.push(i / 3);
-    side.weights.push(weight);
-  }
-  const rig = (side: Side): EarRig => ({
-    pivot: new Vector3(
-      EAR_BASE[0] * (side === "left" ? -1 : 1),
-      EAR_BASE[1],
-      EAR_BASE[2],
-    ),
-    indices: Uint32Array.from(found[side].indices),
-    weights: Float32Array.from(found[side].weights),
-  });
-  return { left: rig("left"), right: rig("right") };
+function find(scene: Object3D, name: string): Object3D {
+  const found = scene.getObjectByName(name);
+  if (!found) throw new Error(`fox model is missing "${name}"`);
+  return found;
 }
 
 /**
- * Build the fox head: one continuous, low-poly skin sculpted from a blended
- * volume and painted per vertex, with a hinged jaw, and eyes and a nose set
- * into it.
+ * Load the fox head. The model is authored in Blender by
+ * tools/fox/build_fox.py and exported to fox.glb; this adds the parts that
+ * are simpler to make here (smiling eyes, blush) and collects the handles.
  */
-export function buildFox(): Fox {
-  const geometries: BufferGeometry[] = [];
-  const materials: Material[] = [];
-  const keep = <T extends BufferGeometry | Material>(thing: T): T => {
-    if (thing instanceof BufferGeometry) geometries.push(thing);
-    else materials.push(thing);
-    return thing;
-  };
-
-  const fur = keep(
-    new MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 }),
-  );
-  const black = keep(new MeshStandardMaterial({ color: BLACK, roughness: 0.22 }));
-  const pink = keep(new MeshStandardMaterial({ color: 0xf2667a, roughness: 0.5 }));
-  const white = keep(new MeshBasicMaterial({ color: 0xffffff }));
-  const sphere = keep(new SphereGeometry(1, 32, 20));
-
-  const ball = (
-    material: Material,
-    position: [number, number, number],
-    scale: [number, number, number],
-  ) => {
-    const m = new Mesh(sphere, material);
-    m.position.set(...position);
-    m.scale.set(...scale);
-    return m;
-  };
+export async function loadFox(): Promise<Fox> {
+  const gltf = await new GLTFLoader().loadAsync(modelUrl);
+  const model = gltf.scene;
 
   const root = new Group();
   const head = new Group();
   root.add(head);
+  head.add(model);
+  root.updateMatrixWorld(true);
 
-  // The head itself.
-  const skinGeometry = keep(sculpt(headField, HEAD_BOUNDS, headPaint));
-  const skin = new Mesh(skinGeometry, fur);
-  // Poses bend the ears, so the bounds computed now would go stale.
-  skin.frustumCulled = false;
-  head.add(skin);
-  const restPositions = Float32Array.from(
-    skinGeometry.getAttribute("position").array,
-  );
-  const restNormals = Float32Array.from(skinGeometry.getAttribute("normal").array);
-  const ears = rigEars(restPositions);
+  const extras: (BufferGeometry | Material)[] = [];
+  const skull = find(model, "FoxHead");
+  const skins: Mesh[] = [];
+  skull.traverse((child) => {
+    if (child instanceof Mesh && child.morphTargetDictionary) skins.push(child);
+  });
 
-  // Lower jaw, modelled in head space and hung from its hinge.
-  const jaw = new Group();
-  jaw.position.set(...JAW_PIVOT);
-  const jawMesh = new Mesh(keep(sculpt(jawField, JAW_BOUNDS, jawPaint)), fur);
-  jawMesh.position.set(-JAW_PIVOT[0], -JAW_PIVOT[1], -JAW_PIVOT[2]);
-  jaw.add(jawMesh);
-  const tongue = ball(pink, [0, -0.3, 0.76], [0.09, 0.045, 0.19]);
-  tongue.position.sub(jaw.position);
-  jaw.add(tongue);
-  head.add(jaw);
+  // The eye glints should stay bright whatever the lighting.
+  const glint = new MeshBasicMaterial({ color: 0xffffff });
+  extras.push(glint);
+  model.traverse((child) => {
+    if (!(child instanceof Mesh)) return;
+    const material = child.material as Material;
+    if (material.name === "FoxWhite") child.material = glint;
+  });
 
-  head.add(ball(black, NOSE, [0.16, 0.115, 0.11]));
+  const eyes = { left: find(model, "FoxEyeL"), right: find(model, "FoxEyeR") };
 
-  // Eyes sit in sockets pressed into the skin: a glossy ball that squashes
-  // to blink, and a "^" arc for smiling.
-  const arcGeometry = keep(new TorusGeometry(0.13, 0.036, 10, 24, Math.PI));
-  const place = (group: Group, anchor: Anchor, sign: number, lift: number) => {
-    const normal = new Vector3(...anchor.normal);
-    normal.x *= sign;
-    group.position.set(...anchor.position);
-    group.position.x *= sign;
-    group.position.addScaledVector(normal, lift);
-    group.quaternion.setFromUnitVectors(FORWARD, normal);
-  };
-  const makeEye = (sign: number) => {
-    const group = new Group();
-    place(group, EYE, sign, -0.035);
-
-    const eyeBall = new Group();
-    eyeBall.add(
-      ball(black, [0, 0, 0], [0.13, 0.19, 0.075]),
-      ball(white, [-0.035, 0.085, 0.066], [0.034, 0.042, 0.02]),
-      ball(white, [0.04, -0.06, 0.068], [0.016, 0.018, 0.01]),
-    );
-    group.add(eyeBall);
-
+  // A "^" arc over each eye, shown in place of the eye when smiling.
+  const arcGeometry = new TorusGeometry(0.14, 0.038, 10, 24, Math.PI);
+  const black = new MeshStandardMaterial({ color: BLACK, roughness: 0.25 });
+  extras.push(arcGeometry, black);
+  const makeArc = (eye: Object3D) => {
     const arc = new Mesh(arcGeometry, black);
-    arc.position.z = 0.03;
+    arc.quaternion.copy(eye.quaternion);
+    arc.position
+      .copy(eye.position)
+      .add(new Vector3(0, -0.03, 0.05).applyQuaternion(eye.quaternion));
     arc.scale.setScalar(0);
-    group.add(arc);
-
-    head.add(group);
-    return { group, eyeBall, arc };
+    skull.add(arc);
+    return arc;
   };
-  const leftEye = makeEye(-1);
-  const rightEye = makeEye(1);
 
-  // Blush discs on the cheeks, invisible until a pose asks for them.
-  const blush = keep(
-    new MeshBasicMaterial({
-      color: PINK,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    }),
-  );
-  const blushGeometry = keep(new CircleGeometry(0.15, 24));
+  // Blush discs, dropped onto the cheeks and invisible until a pose asks.
+  const blush = new MeshBasicMaterial({
+    color: PINK,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const blushGeometry = new CircleGeometry(0.16, 24);
+  extras.push(blush, blushGeometry);
+  const raycaster = new Raycaster();
   for (const sign of [-1, 1]) {
-    const disc = new Group();
-    place(disc, BLUSH, sign, 0.012);
-    const mesh = new Mesh(blushGeometry, blush);
-    mesh.scale.set(1.25, 0.75, 1);
-    disc.add(mesh);
+    raycaster.set(new Vector3(sign * BLUSH_AT.x, BLUSH_AT.y, 5), new Vector3(0, 0, -1));
+    const hit = raycaster.intersectObjects(skins, false)[0];
+    if (!hit?.face) continue;
+    const normal = hit.face.normal.clone().normalize();
+    const disc = new Mesh(blushGeometry, blush);
+    disc.position.copy(hit.point).addScaledVector(normal, 0.015);
+    disc.quaternion.copy(new Quaternion().setFromUnitVectors(FORWARD, normal));
+    disc.scale.set(1.25, 0.75, 1);
     head.add(disc);
   }
 
   return {
     root,
     head,
-    skin,
-    restPositions,
-    restNormals,
-    ears,
-    jaw,
-    eyes: { left: leftEye.group, right: rightEye.group },
-    eyeRest: {
-      left: leftEye.group.position.clone(),
-      right: rightEye.group.position.clone(),
-    },
-    eyeBalls: { left: leftEye.eyeBall, right: rightEye.eyeBall },
-    eyeArcs: { left: leftEye.arc, right: rightEye.arc },
+    skins,
+    jaw: find(model, "FoxJaw"),
+    eyes,
+    eyeRest: { left: eyes.left.position.clone(), right: eyes.right.position.clone() },
+    eyeArcs: { left: makeArc(eyes.left), right: makeArc(eyes.right) },
     blush,
     dispose() {
-      for (const g of geometries) g.dispose();
-      for (const m of materials) m.dispose();
+      model.traverse((child) => {
+        if (!(child instanceof Mesh)) return;
+        child.geometry.dispose();
+        const material = child.material as Material | Material[];
+        for (const m of Array.isArray(material) ? material : [material]) m.dispose();
+      });
+      for (const extra of extras) extra.dispose();
     },
   };
 }
 
 const JAW_OPEN = 0.5;
-const euler = new Euler();
-const turn = new Quaternion();
-const point = new Vector3();
+/** The ear shape keys are authored at this rotation, in radians. */
+const EAR_KEY_ANGLE = 0.5;
 
-/** Rotate one ear's vertices about its base, blended by their weights. */
-function bendEar(fox: Fox, side: Side, back: number, splay: number): void {
-  const { pivot, indices, weights } = fox.ears[side];
-  const positions = fox.skin.geometry.getAttribute("position") as BufferAttribute;
-  const normals = fox.skin.geometry.getAttribute("normal") as BufferAttribute;
-  turn.setFromEuler(euler.set(-back, 0, splay));
-
-  for (let n = 0; n < indices.length; n++) {
-    const i = indices[n]!;
-    const w = weights[n]!;
-
-    point.fromArray(fox.restPositions, i * 3);
-    const [rx, ry, rz] = [point.x, point.y, point.z];
-    point.sub(pivot).applyQuaternion(turn).add(pivot);
-    positions.setXYZ(
-      i,
-      rx + (point.x - rx) * w,
-      ry + (point.y - ry) * w,
-      rz + (point.z - rz) * w,
-    );
-
-    point.fromArray(fox.restNormals, i * 3);
-    const [nx, ny, nz] = [point.x, point.y, point.z];
-    point.applyQuaternion(turn);
-    point.set(
-      nx + (point.x - nx) * w,
-      ny + (point.y - ny) * w,
-      nz + (point.z - nz) * w,
-    );
-    point.normalize();
-    normals.setXYZ(i, point.x, point.y, point.z);
+function morph(fox: Fox, name: string, value: number): void {
+  for (const skin of fox.skins) {
+    const index = skin.morphTargetDictionary?.[name];
+    if (index !== undefined && skin.morphTargetInfluences) {
+      skin.morphTargetInfluences[index] = value;
+    }
   }
-  positions.needsUpdate = true;
-  normals.needsUpdate = true;
 }
 
 /** Move every expressive part to match `pose`. */
@@ -322,13 +160,13 @@ export function applyPose(fox: Fox, pose: Pose): void {
   const shown = smile > 0.98 ? 0 : 1;
 
   for (const side of ["left", "right"] as const) {
-    const sign = side === "left" ? -1 : 1;
-    fox.eyeBalls[side].scale.set(wide * shown, Math.max(0.001, open) * shown, 1);
+    fox.eyes[side].scale.set(wide * shown, Math.max(0.001, open) * shown, 1);
     fox.eyeArcs[side].scale.setScalar(smile);
-
-    const cock = side === "left" ? pose.earCock : 0;
-    bendEar(fox, side, pose.earBack, sign * -(pose.earSpread - cock));
   }
+
+  morph(fox, "EarsBack", pose.earBack / EAR_KEY_ANGLE);
+  morph(fox, "EarsSpread", pose.earSpread / EAR_KEY_ANGLE);
+  morph(fox, "EarCockL", pose.earCock / EAR_KEY_ANGLE);
 
   fox.jaw.rotation.x = clamp01(pose.mouthOpen) * JAW_OPEN;
   fox.blush.opacity = clamp01(pose.blush) * 0.55;

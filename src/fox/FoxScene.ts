@@ -5,7 +5,7 @@ import {
   Scene,
   WebGLRenderer,
 } from "three";
-import { applyPose, buildFox } from "./buildFox";
+import { applyPose } from "./buildFox";
 import type { Fox } from "./buildFox";
 import { createMood, expressionAt, nudged, petted, pointerMoved } from "./mood";
 import type { Mood } from "./mood";
@@ -18,11 +18,11 @@ import type { Look, Point } from "./tracking";
 
 const FOV = 28;
 /** Half-extents the camera must keep in view, in head units. */
-const FIT_HALF_HEIGHT = 1.7;
-const FIT_HALF_WIDTH = 1.65;
+const FIT_HALF_HEIGHT = 1.9;
+const FIT_HALF_WIDTH = 1.95;
 const MAX_PIXEL_RATIO = 2;
 /** The ears make the head top-heavy; it sits a little low to look centred. */
-const REST_Y = -0.3;
+const REST_Y = -0.35;
 /** How long after a touch ends the fox keeps looking at it, ms. */
 const TOUCH_LINGER = 1500;
 const REST_LOOK: Look = { yaw: 0, pitch: 0 };
@@ -95,14 +95,14 @@ export class FoxScene {
   private onScreen = true;
   private running = false;
 
-  constructor(canvas: HTMLCanvasElement, options: FoxSceneOptions = {}) {
+  constructor(canvas: HTMLCanvasElement, fox: Fox, options: FoxSceneOptions = {}) {
     this.canvas = canvas;
     this.onPet = options.onPet;
     this.calm = options.reducedMotion ?? false;
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
 
-    this.fox = buildFox();
+    this.fox = fox;
     this.fox.root.position.y = REST_Y;
     this.scene.add(this.fox.root);
 
