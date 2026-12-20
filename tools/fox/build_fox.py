@@ -412,6 +412,39 @@ def preview(scene, directory, size=480):
     return paths
 
 
+def icon(scene, directory, sizes=(192, 32, 16)):
+    """Render a still of the fox on a clear background for the favicon.
+
+    Writes fox_icon_<size>.png for each size and returns the paths. Run
+    preview() first so the camera and lights exist.
+    """
+    camera = scene.objects["PreviewCamera"]
+    scene.camera = camera
+    target = P(0, 0.34, 0)
+    camera.location = target + P(0.28, 0.12, 1).normalized() * 8.3
+    camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
+
+    render = scene.render
+    render.film_transparent = True
+    render.image_settings.color_mode = "RGBA"
+    render.resolution_x = render.resolution_y = 768
+    render.filepath = f"{directory}/fox_icon.png"
+    bpy.ops.render.render(write_still=True, scene=scene.name)
+    render.film_transparent = False
+    render.image_settings.color_mode = "RGB"
+
+    paths = []
+    for size in sizes:
+        image = bpy.data.images.load(render.filepath, check_existing=False)
+        image.scale(size, size)
+        image.filepath_raw = f"{directory}/fox_icon_{size}.png"
+        image.file_format = "PNG"
+        image.save()
+        paths.append(image.filepath_raw)
+        bpy.data.images.remove(image)
+    return paths
+
+
 def bake_head(scene, head):
     """Apply the subdivision in place while keeping the shape keys.
 

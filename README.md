@@ -48,6 +48,10 @@ ns["export"](scene, "src/fox/fox.glb")             # full path again
 ns["build"]()                                      # restore the editable cage
 ```
 
+The favicon is a still of the same model: after `preview`, run
+`ns["icon"](scene, "/tmp")` and copy `fox_icon_192.png` to
+`public/favicon.png`. `public/favicon.ico` holds the 32px and 16px versions.
+
 ## Deploy
 
 Pushing to `master` runs `.github/workflows/deploy.yml`, which tests, builds
