@@ -1,0 +1,60 @@
+/* The project links. */
+
+.Apps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  width: 100%;
+}
+
+.AppCard {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 1px 5px rgba(90, 45, 0, 0.1);
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+  transition:
+    transform 0.2s ease-out,
+    box-shadow 0.2s ease-out;
+}
+
+.AppCard:hover,
+.AppCard:focus-visible {
+  box-shadow: 0 6px 18px rgba(217, 93, 0, 0.22);
+  transform: translateY(-2px);
+}
+
+.AppCard-icon {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+}
+
+.AppCard-emoji {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  font-size: 40px;
+  line-height: 46px;
+  text-align: center;
+}
+
+.AppCard-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.AppCard-title {
+  font-weight: 700;
+}
+
+.AppCard-subtitle {
+  color: var(--muted);
+  font-size: 0.85rem;
+}

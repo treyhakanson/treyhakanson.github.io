@@ -1,0 +1,73 @@
+/* Tokens and page-level rules. */
+
+:root {
+  --ink: #2a1c12;
+  --muted: #8c7a6c;
+  --paper: #fff8f0;
+  --card: #ffffff;
+  --orange-deep: #d95d00;
+  --orange-light: #f4a000;
+  --footer: 25px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.4 "Karla", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.Contact-name {
+  margin: 0;
+  font-size: clamp(2.4rem, 5vw, 4rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.Contact-title {
+  margin: 0.6rem 0 0;
+  color: var(--orange-deep);
+  font-size: clamp(1.05rem, 1.6vw, 1.3rem);
+  font-weight: 700;
+}
+
+.Contact-links {
+  display: flex;
+  gap: 10px;
+  margin: 1.1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.Contact-links a {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 4px rgba(90, 45, 0, 0.12);
+  color: var(--ink);
+  transition:
+    color 0.15s,
+    background 0.15s,
+    transform 0.15s;
+}
+
+.Contact-links a:hover,
+.Contact-links a:focus-visible {
+  background: var(--orange-deep);
+  color: #fff;
+  transform: translateY(-2px);
+}
+
+.Footer {
+  height: var(--footer);
+  background: linear-gradient(to right, var(--orange-deep), var(--orange-light));
+}

@@ -1,0 +1,90 @@
+/**
+ * A facial expression as plain numbers. The scene eases its current pose
+ * toward a target pose every frame, so any expression blends into any other.
+ */
+export interface Pose {
+  /** 0 = shut, 1 = normal, above 1 = wide. */
+  eyeOpen: number;
+  /** 0..1: swaps the round eyes for happy "^ ^" arcs. */
+  eyeSmile: number;
+  /** Ears splay outwards (+) or pull together (-), radians. */
+  earSpread: number;
+  /** Ears fold back (+) or prick forward (-), radians. */
+  earBack: number;
+  /** Extra lift on the left ear alone, for a quizzical look. */
+  earCock: number;
+  /** 0..1: how far the jaw drops. */
+  mouthOpen: number;
+  /** 0..1 cheek blush opacity. */
+  blush: number;
+  /** Head roll, radians. */
+  headTilt: number;
+}
+
+export const NEUTRAL: Pose = {
+  eyeOpen: 1,
+  eyeSmile: 0,
+  earSpread: 0,
+  earBack: 0,
+  earCock: 0,
+  mouthOpen: 0,
+  blush: 0,
+  headTilt: 0,
+};
+
+export type Expression = "neutral" | "curious" | "surprised" | "happy" | "sleepy";
+
+export const EXPRESSIONS: Record<Expression, Pose> = {
+  neutral: NEUTRAL,
+  // Head cocked, one ear up: "what are you doing?"
+  curious: {
+    ...NEUTRAL,
+    eyeOpen: 1.12,
+    earBack: -0.12,
+    earCock: 0.28,
+    headTilt: 0.2,
+  },
+  // Wide eyes, ears bolt upright, mouth open.
+  surprised: {
+    ...NEUTRAL,
+    eyeOpen: 1.5,
+    earSpread: -0.14,
+    earBack: -0.22,
+    mouthOpen: 0.75,
+  },
+  // Being petted: eyes squeezed into arcs, ears flat, big grin, blush.
+  happy: {
+    ...NEUTRAL,
+    eyeSmile: 1,
+    earSpread: 0.28,
+    earBack: 0.5,
+    mouthOpen: 0.6,
+    blush: 1,
+  },
+  // Nodding off.
+  sleepy: {
+    ...NEUTRAL,
+    eyeOpen: 0.26,
+    earSpread: 0.3,
+    earBack: 0.2,
+    headTilt: -0.08,
+  },
+};
+
+const KEYS = Object.keys(NEUTRAL) as (keyof Pose)[];
+
+/**
+ * Ease `current` toward `target` in place. Frame-rate independent: most of
+ * the distance is covered in about 1/lambda seconds.
+ */
+export function dampPose(
+  current: Pose,
+  target: Pose,
+  lambda: number,
+  dt: number,
+): void {
+  const t = 1 - Math.exp(-lambda * dt);
+  for (const key of KEYS) {
+    current[key] += (target[key] - current[key]) * t;
+  }
+}

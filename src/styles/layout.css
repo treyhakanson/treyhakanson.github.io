@@ -1,0 +1,120 @@
+/* Fox on the left, who-I-am on the right; stacked on narrow screens. */
+
+.Home {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  min-height: calc(100vh - var(--footer));
+  min-height: calc(100svh - var(--footer));
+}
+
+.Home-fox {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  /* A warm glow for the fox to sit in. */
+  background:
+    radial-gradient(
+      circle at 50% 52%,
+      rgba(244, 160, 0, 0.38) 0%,
+      rgba(217, 93, 0, 0.14) 38%,
+      transparent 66%
+    );
+}
+
+.Home-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2.2rem;
+  width: 100%;
+  max-width: 34rem;
+  padding: 3rem clamp(1.5rem, 4vw, 4rem) 3rem 1rem;
+}
+
+.FoxStage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.FoxCanvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.FoxCanvas {
+  /* Stroke the fox sideways; vertical drags still scroll the page. */
+  touch-action: pan-y;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.FoxCanvas:focus-visible {
+  outline: 3px solid var(--orange-light);
+  outline-offset: -12px;
+  border-radius: 28px;
+}
+
+.FoxStage[data-status="loading"] .FoxCanvas {
+  visibility: hidden;
+}
+
+.FoxStage[data-status="ready"] .FoxCanvas {
+  animation: fox-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+
+@keyframes fox-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .FoxStage[data-status="ready"] .FoxCanvas {
+    animation: none;
+  }
+}
+
+/* Shown instead of the 3D fox when WebGL is missing. */
+.FoxFallback {
+  font-size: clamp(8rem, 26vw, 18rem);
+  line-height: 1;
+  user-select: none;
+}
+
+@media (max-width: 899px) {
+  .Home {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .Home-fox {
+    height: 44vh;
+    height: 44svh;
+    min-height: 280px;
+    max-height: 520px;
+  }
+
+  .Home-info {
+    justify-content: flex-start;
+    align-items: center;
+    margin: 0 auto;
+    padding: 0.5rem 1.5rem 2.5rem;
+    text-align: center;
+  }
+
+  .Contact-links {
+    justify-content: center;
+  }
+
+  .FoxFallback {
+    font-size: clamp(7rem, 40vw, 12rem);
+  }
+}
