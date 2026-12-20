@@ -17,9 +17,12 @@ npm run preview    # serve dist/ locally
 - `src/` — the home page.
   - `data/links.ts` — name, title, social links and project cards.
   - `components/` — page sections, and `FoxStage`/`FoxCanvas`, which lazy-load the fox.
-  - `fox/` — the 3D fox. `buildFox.ts` assembles it from primitives; `pose.ts`
-    (expressions), `mood.ts` (which expression when) and `tracking.ts` (where
-    it looks) are pure and unit-tested; `FoxScene.ts` ties them to the renderer.
+  - `fox/` — the 3D fox. There is no model file: `foxShape.ts` describes the
+    head as one blended volume (plus where the paint goes), `surfaceNets.ts`
+    meshes it into a single low-poly skin at load, and `buildFox.ts` adds the
+    jaw, eyes and nose. `pose.ts` (expressions), `mood.ts` (which expression
+    when) and `tracking.ts` (where it looks) are pure and unit-tested;
+    `FoxScene.ts` ties them to the renderer.
 - `public/` — copied verbatim to the site root: the older standalone pages
   (`wordwork.html`, `sightwords.html`, `vday.html`, `mothers-day-2024.html`),
   their assets, `CNAME` and the favicon.

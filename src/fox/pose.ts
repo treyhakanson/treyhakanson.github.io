@@ -13,9 +13,7 @@ export interface Pose {
   earBack: number;
   /** Extra lift on the left ear alone, for a quizzical look. */
   earCock: number;
-  /** -1 frown .. 1 smile. */
-  mouthCurve: number;
-  /** 0..1 open mouth. */
+  /** 0..1: how far the jaw drops. */
   mouthOpen: number;
   /** 0..1 cheek blush opacity. */
   blush: number;
@@ -29,7 +27,6 @@ export const NEUTRAL: Pose = {
   earSpread: 0,
   earBack: 0,
   earCock: 0,
-  mouthCurve: 0.45,
   mouthOpen: 0,
   blush: 0,
   headTilt: 0,
@@ -45,7 +42,6 @@ export const EXPRESSIONS: Record<Expression, Pose> = {
     eyeOpen: 1.12,
     earBack: -0.12,
     earCock: 0.28,
-    mouthCurve: 0.2,
     headTilt: 0.2,
   },
   // Wide eyes, ears bolt upright, mouth open.
@@ -54,7 +50,6 @@ export const EXPRESSIONS: Record<Expression, Pose> = {
     eyeOpen: 1.5,
     earSpread: -0.14,
     earBack: -0.22,
-    mouthCurve: 0.1,
     mouthOpen: 0.75,
   },
   // Being petted: eyes squeezed into arcs, ears flat, big grin, blush.
@@ -63,7 +58,6 @@ export const EXPRESSIONS: Record<Expression, Pose> = {
     eyeSmile: 1,
     earSpread: 0.28,
     earBack: 0.5,
-    mouthCurve: 1.15,
     mouthOpen: 0.6,
     blush: 1,
   },
@@ -73,7 +67,6 @@ export const EXPRESSIONS: Record<Expression, Pose> = {
     eyeOpen: 0.26,
     earSpread: 0.3,
     earBack: 0.2,
-    mouthCurve: 0.25,
     headTilt: -0.08,
   },
 };

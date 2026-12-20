@@ -1,18 +1,49 @@
 import {
-  ConeGeometry,
+  BufferGeometry,
   CircleGeometry,
+  Color,
+  Euler,
+  Float32BufferAttribute,
   Group,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  QuadraticBezierCurve3,
+  Quaternion,
   SphereGeometry,
   TorusGeometry,
-  TubeGeometry,
   Vector3,
 } from "three";
-import type { BufferGeometry, Material } from "three";
+import type { BufferAttribute, Material } from "three";
+import {
+  BLUSH,
+  CELL,
+  EAR_BASE,
+  EYE,
+  HEAD_BOUNDS,
+  JAW_BOUNDS,
+  JAW_PIVOT,
+  NOSE,
+  earWeight,
+  headField,
+  headPaint,
+  jawField,
+  jawPaint,
+} from "./foxShape";
+import type { Anchor, Paint } from "./foxShape";
 import type { Pose } from "./pose";
+import { gradient } from "./sdf";
+import type { Field } from "./sdf";
+import { surfaceNets } from "./surfaceNets";
+import type { Bounds } from "./surfaceNets";
+
+type Side = "left" | "right";
+
+/** The vertices one ear moves, and how much each follows it. */
+interface EarRig {
+  pivot: Vector3;
+  indices: Uint32Array;
+  weights: Float32Array;
+}
 
 /** The fox, plus handles on every part an expression moves. */
 export interface Fox {
@@ -20,59 +51,110 @@ export interface Fox {
   root: Group;
   /** Everything that tilts and squashes together. */
   head: Group;
-  ears: { left: Group; right: Group };
-  eyes: { left: Group; right: Group };
+  /** The one-piece head skin; its ear vertices are bent by poses. */
+  skin: Mesh;
+  restPositions: Float32Array;
+  restNormals: Float32Array;
+  ears: Record<Side, EarRig>;
+  /** Hinged at the back of the mouth; rotates down to open. */
+  jaw: Group;
+  eyes: Record<Side, Group>;
   /** Where each eye sits when looking straight ahead. */
-  eyeRest: { left: Vector3; right: Vector3 };
-  eyeBalls: { left: Mesh; right: Mesh };
-  eyeArcs: { left: Mesh; right: Mesh };
-  mouthLine: Mesh;
-  mouthHole: Mesh;
-  blush: { left: Mesh; right: Mesh; material: MeshBasicMaterial };
+  eyeRest: Record<Side, Vector3>;
+  eyeBalls: Record<Side, Group>;
+  eyeArcs: Record<Side, Mesh>;
+  blush: MeshBasicMaterial;
   /** Free every geometry and material. */
   dispose(): void;
 }
 
-const ORANGE = 0xf47b1c;
-const CREAM = 0xfff1dc;
-const BROWN = 0x4a2410;
+const ORANGE = new Color(0xf2751a);
+const CREAM = new Color(0xfff0d9);
+const BROWN = new Color(0x3b1d0f);
+const MOUTH = new Color(0x6b1f24);
 const BLACK = 0x1c1412;
 const PINK = 0xff7a8a;
 
-const EYE_X = 0.4;
-const EYE_Y = 0.1;
-const EYE_Z = 0.83;
-/** Outward lean of each ear at rest, radians. */
-const EAR_REST = 0.24;
+const FORWARD = new Vector3(0, 0, 1);
+
+/** Mesh a field into one skin, with normals and painted vertex colours. */
+function sculpt(
+  field: Field,
+  bounds: Bounds,
+  paint: (x: number, y: number, z: number, ny: number) => Paint,
+): BufferGeometry {
+  const { positions, indices } = surfaceNets(field, bounds, CELL);
+  const normals = new Float32Array(positions.length);
+  const colors = new Float32Array(positions.length);
+  const color = new Color();
+
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i]!;
+    const y = positions[i + 1]!;
+    const z = positions[i + 2]!;
+    const [nx, ny, nz] = gradient(field, x, y, z);
+    normals.set([nx, ny, nz], i);
+
+    const { cream, dark, mouth } = paint(x, y, z, ny);
+    color.copy(ORANGE).lerp(CREAM, cream).lerp(BROWN, dark).lerp(MOUTH, mouth);
+    colors.set([color.r, color.g, color.b], i);
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+/** Which head vertices each ear owns. */
+function rigEars(positions: ArrayLike<number>): Record<Side, EarRig> {
+  const found: Record<Side, { indices: number[]; weights: number[] }> = {
+    left: { indices: [], weights: [] },
+    right: { indices: [], weights: [] },
+  };
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i]!;
+    const weight = earWeight(x, positions[i + 1]!, positions[i + 2]!);
+    if (weight <= 0) continue;
+    const side = found[x < 0 ? "left" : "right"];
+    side.indices.push(i / 3);
+    side.weights.push(weight);
+  }
+  const rig = (side: Side): EarRig => ({
+    pivot: new Vector3(
+      EAR_BASE[0] * (side === "left" ? -1 : 1),
+      EAR_BASE[1],
+      EAR_BASE[2],
+    ),
+    indices: Uint32Array.from(found[side].indices),
+    weights: Float32Array.from(found[side].weights),
+  });
+  return { left: rig("left"), right: rig("right") };
+}
 
 /**
- * Build a stylised, emoji-like fox head from primitives. Roughly two units
- * wide; +z faces the camera.
+ * Build the fox head: one continuous, low-poly skin sculpted from a blended
+ * volume and painted per vertex, with a hinged jaw, and eyes and a nose set
+ * into it.
  */
 export function buildFox(): Fox {
   const geometries: BufferGeometry[] = [];
   const materials: Material[] = [];
-
-  const mat = (color: number, roughness = 0.5) => {
-    const m = new MeshStandardMaterial({ color, roughness, metalness: 0 });
-    materials.push(m);
-    return m;
-  };
-  const geo = <T extends BufferGeometry>(g: T) => {
-    geometries.push(g);
-    return g;
+  const keep = <T extends BufferGeometry | Material>(thing: T): T => {
+    if (thing instanceof BufferGeometry) geometries.push(thing);
+    else materials.push(thing);
+    return thing;
   };
 
-  const orange = mat(ORANGE);
-  const cream = mat(CREAM, 0.6);
-  const brown = mat(BROWN, 0.6);
-  const black = mat(BLACK, 0.25);
-  const white = new MeshBasicMaterial({ color: 0xffffff });
-  const pink = mat(0xf2667a, 0.5);
-  materials.push(white);
-
-  const sphere = geo(new SphereGeometry(1, 48, 32));
-  const cone = geo(new ConeGeometry(1, 1, 32));
+  const fur = keep(
+    new MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 }),
+  );
+  const black = keep(new MeshStandardMaterial({ color: BLACK, roughness: 0.22 }));
+  const pink = keep(new MeshStandardMaterial({ color: 0xf2667a, roughness: 0.5 }));
+  const white = keep(new MeshBasicMaterial({ color: 0xffffff }));
+  const sphere = keep(new SphereGeometry(1, 32, 20));
 
   const ball = (
     material: Material,
@@ -89,77 +171,56 @@ export function buildFox(): Fox {
   const head = new Group();
   root.add(head);
 
-  // Skull.
-  head.add(ball(orange, [0, 0, 0], [1.12, 0.94, 0.95]));
+  // The head itself.
+  const skinGeometry = keep(sculpt(headField, HEAD_BOUNDS, headPaint));
+  const skin = new Mesh(skinGeometry, fur);
+  // Poses bend the ears, so the bounds computed now would go stale.
+  skin.frustumCulled = false;
+  head.add(skin);
+  const restPositions = Float32Array.from(
+    skinGeometry.getAttribute("position").array,
+  );
+  const restNormals = Float32Array.from(skinGeometry.getAttribute("normal").array);
+  const ears = rigEars(restPositions);
 
-  // Cream cheeks: a big ruff each side, fringed with soft overlapping lobes
-  // of fur rather than hard points.
-  const lobes: [x: number, y: number, length: number, angle: number][] = [
-    [0.96, -0.24, 0.36, 0.25],
-    [1.0, -0.44, 0.4, -0.12],
-    [0.9, -0.62, 0.36, -0.5],
-  ];
-  for (const side of [-1, 1]) {
-    const ruff = ball(cream, [side * 0.6, -0.4, 0.24], [0.74, 0.49, 0.64]);
-    ruff.rotation.z = side * 0.35;
-    head.add(ruff);
+  // Lower jaw, modelled in head space and hung from its hinge.
+  const jaw = new Group();
+  jaw.position.set(...JAW_PIVOT);
+  const jawMesh = new Mesh(keep(sculpt(jawField, JAW_BOUNDS, jawPaint)), fur);
+  jawMesh.position.set(-JAW_PIVOT[0], -JAW_PIVOT[1], -JAW_PIVOT[2]);
+  jaw.add(jawMesh);
+  const tongue = ball(pink, [0, -0.3, 0.76], [0.09, 0.045, 0.19]);
+  tongue.position.sub(jaw.position);
+  jaw.add(tongue);
+  head.add(jaw);
 
-    for (const [x, y, length, angle] of lobes) {
-      const lobe = ball(cream, [side * x, y, 0.15], [length, 0.24, 0.34]);
-      lobe.rotation.z = side * angle;
-      head.add(lobe);
-    }
-  }
+  head.add(ball(black, NOSE, [0.16, 0.115, 0.11]));
 
-  // Snout: a narrow orange bridge tapering forward, cream muzzle beneath,
-  // black nose on the tip.
-  head.add(ball(orange, [0, -0.12, 0.62], [0.28, 0.27, 0.52]));
-  head.add(ball(cream, [0, -0.4, 0.7], [0.36, 0.27, 0.44]));
-  head.add(ball(black, [0, -0.24, 1.13], [0.15, 0.105, 0.1]));
-
-  // Ears pivot at their base so poses can splay and fold them.
-  const makeEar = (side: number) => {
-    const pivot = new Group();
-    pivot.position.set(side * 0.56, 0.54, -0.05);
-    pivot.rotation.z = side * -EAR_REST;
-
-    // Dark backing shows as an outline around the orange.
-    const rim = new Mesh(cone, brown);
-    rim.position.set(0, 0.5, -0.05);
-    rim.scale.set(0.56, 1.16, 0.24);
-    pivot.add(rim);
-
-    const outer = new Mesh(cone, orange);
-    outer.position.y = 0.47;
-    outer.scale.set(0.5, 1.04, 0.27);
-    pivot.add(outer);
-
-    const inner = new Mesh(cone, brown);
-    inner.position.set(0, 0.4, 0.1);
-    inner.scale.set(0.33, 0.74, 0.2);
-    pivot.add(inner);
-
-    head.add(pivot);
-    return pivot;
+  // Eyes sit in sockets pressed into the skin: a glossy ball that squashes
+  // to blink, and a "^" arc for smiling.
+  const arcGeometry = keep(new TorusGeometry(0.13, 0.036, 10, 24, Math.PI));
+  const place = (group: Group, anchor: Anchor, sign: number, lift: number) => {
+    const normal = new Vector3(...anchor.normal);
+    normal.x *= sign;
+    group.position.set(...anchor.position);
+    group.position.x *= sign;
+    group.position.addScaledVector(normal, lift);
+    group.quaternion.setFromUnitVectors(FORWARD, normal);
   };
-  const ears = { left: makeEar(-1), right: makeEar(1) };
-
-  // Eyes: a glossy ball that squashes to blink, and a "^" arc for smiling.
-  const arcGeo = geo(new TorusGeometry(0.13, 0.034, 12, 32, Math.PI));
-  const makeEye = (side: number) => {
+  const makeEye = (sign: number) => {
     const group = new Group();
-    group.position.set(side * EYE_X, EYE_Y, EYE_Z);
-    group.rotation.y = side * 0.32;
+    place(group, EYE, sign, -0.035);
 
-    const eyeBall = new Group() as unknown as Mesh;
-    const dark = ball(black, [0, 0, 0], [0.125, 0.185, 0.08]);
-    const glint = ball(white, [-0.035, 0.085, 0.07], [0.032, 0.04, 0.02]);
-    const glintSmall = ball(white, [0.04, -0.06, 0.072], [0.016, 0.018, 0.01]);
-    eyeBall.add(dark, glint, glintSmall);
+    const eyeBall = new Group();
+    eyeBall.add(
+      ball(black, [0, 0, 0], [0.13, 0.19, 0.075]),
+      ball(white, [-0.035, 0.085, 0.066], [0.034, 0.042, 0.02]),
+      ball(white, [0.04, -0.06, 0.068], [0.016, 0.018, 0.01]),
+    );
     group.add(eyeBall);
 
-    const arc = new Mesh(arcGeo, black);
-    arc.position.z = 0.05;
+    const arc = new Mesh(arcGeometry, black);
+    arc.position.z = 0.03;
     arc.scale.setScalar(0);
     group.add(arc);
 
@@ -169,53 +230,33 @@ export function buildFox(): Fox {
   const leftEye = makeEye(-1);
   const rightEye = makeEye(1);
 
-  // Mouth: a curved line whose y-scale goes from frown to smile, and a hole
-  // (with tongue) that opens behind it.
-  const mouth = new Group();
-  mouth.position.set(0, -0.5, 1.1);
-  const curve = new QuadraticBezierCurve3(
-    new Vector3(-0.13, 0.06, 0),
-    new Vector3(0, -0.1, 0.03),
-    new Vector3(0.13, 0.06, 0),
+  // Blush discs on the cheeks, invisible until a pose asks for them.
+  const blush = keep(
+    new MeshBasicMaterial({
+      color: PINK,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    }),
   );
-  const mouthLine = new Mesh(geo(new TubeGeometry(curve, 24, 0.018, 8)), black);
-  mouth.add(mouthLine);
-
-  const mouthHole = new Group() as unknown as Mesh;
-  mouthHole.add(ball(brown, [0, 0, 0], [0.13, 0.11, 0.06]));
-  mouthHole.add(ball(pink, [0, -0.04, 0.03], [0.08, 0.06, 0.04]));
-  mouthHole.position.set(0, -0.06, -0.03);
-  mouthHole.scale.setScalar(0);
-  mouth.add(mouthHole);
-  head.add(mouth);
-
-  // Blush discs, invisible until a pose asks for them.
-  const blushMaterial = new MeshBasicMaterial({
-    color: PINK,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-  });
-  materials.push(blushMaterial);
-  const blushGeo = geo(new CircleGeometry(0.15, 32));
-  const makeBlush = (side: number) => {
-    const disc = new Mesh(blushGeo, blushMaterial);
-    disc.position.set(side * 0.68, -0.12, 0.79);
-    disc.rotation.y = side * 0.75;
-    disc.scale.set(1.25, 0.75, 1);
+  const blushGeometry = keep(new CircleGeometry(0.15, 24));
+  for (const sign of [-1, 1]) {
+    const disc = new Group();
+    place(disc, BLUSH, sign, 0.012);
+    const mesh = new Mesh(blushGeometry, blush);
+    mesh.scale.set(1.25, 0.75, 1);
+    disc.add(mesh);
     head.add(disc);
-    return disc;
-  };
-  const blush = {
-    left: makeBlush(-1),
-    right: makeBlush(1),
-    material: blushMaterial,
-  };
+  }
 
   return {
     root,
     head,
+    skin,
+    restPositions,
+    restNormals,
     ears,
+    jaw,
     eyes: { left: leftEye.group, right: rightEye.group },
     eyeRest: {
       left: leftEye.group.position.clone(),
@@ -223,8 +264,6 @@ export function buildFox(): Fox {
     },
     eyeBalls: { left: leftEye.eyeBall, right: rightEye.eyeBall },
     eyeArcs: { left: leftEye.arc, right: rightEye.arc },
-    mouthLine,
-    mouthHole,
     blush,
     dispose() {
       for (const g of geometries) g.dispose();
@@ -233,31 +272,66 @@ export function buildFox(): Fox {
   };
 }
 
+const JAW_OPEN = 0.5;
+const euler = new Euler();
+const turn = new Quaternion();
+const point = new Vector3();
+
+/** Rotate one ear's vertices about its base, blended by their weights. */
+function bendEar(fox: Fox, side: Side, back: number, splay: number): void {
+  const { pivot, indices, weights } = fox.ears[side];
+  const positions = fox.skin.geometry.getAttribute("position") as BufferAttribute;
+  const normals = fox.skin.geometry.getAttribute("normal") as BufferAttribute;
+  turn.setFromEuler(euler.set(-back, 0, splay));
+
+  for (let n = 0; n < indices.length; n++) {
+    const i = indices[n]!;
+    const w = weights[n]!;
+
+    point.fromArray(fox.restPositions, i * 3);
+    const [rx, ry, rz] = [point.x, point.y, point.z];
+    point.sub(pivot).applyQuaternion(turn).add(pivot);
+    positions.setXYZ(
+      i,
+      rx + (point.x - rx) * w,
+      ry + (point.y - ry) * w,
+      rz + (point.z - rz) * w,
+    );
+
+    point.fromArray(fox.restNormals, i * 3);
+    const [nx, ny, nz] = [point.x, point.y, point.z];
+    point.applyQuaternion(turn);
+    point.set(
+      nx + (point.x - nx) * w,
+      ny + (point.y - ny) * w,
+      nz + (point.z - nz) * w,
+    );
+    point.normalize();
+    normals.setXYZ(i, point.x, point.y, point.z);
+  }
+  positions.needsUpdate = true;
+  normals.needsUpdate = true;
+}
+
 /** Move every expressive part to match `pose`. */
 export function applyPose(fox: Fox, pose: Pose): void {
   const smile = clamp01(pose.eyeSmile);
   const open = Math.max(0.06, pose.eyeOpen) * (1 - smile);
+  // Blinking squashes vertically; wide eyes grow a little all round.
+  const wide = 1 + Math.max(0, pose.eyeOpen - 1) * 0.5;
+  const shown = smile > 0.98 ? 0 : 1;
+
   for (const side of ["left", "right"] as const) {
     const sign = side === "left" ? -1 : 1;
-
-    // Blinking squashes vertically; wide eyes grow a little all round.
-    const wide = 1 + Math.max(0, pose.eyeOpen - 1) * 0.5;
-    fox.eyeBalls[side].scale.set(
-      wide * (smile > 0.98 ? 0 : 1),
-      Math.max(0.001, open) * (smile > 0.98 ? 0 : 1),
-      1,
-    );
+    fox.eyeBalls[side].scale.set(wide * shown, Math.max(0.001, open) * shown, 1);
     fox.eyeArcs[side].scale.setScalar(smile);
 
-    const ear = fox.ears[side];
     const cock = side === "left" ? pose.earCock : 0;
-    ear.rotation.z = sign * -(EAR_REST + pose.earSpread - cock);
-    ear.rotation.x = -pose.earBack;
+    bendEar(fox, side, pose.earBack, sign * -(pose.earSpread - cock));
   }
 
-  fox.mouthLine.scale.y = pose.mouthCurve;
-  fox.mouthHole.scale.setScalar(clamp01(pose.mouthOpen));
-  fox.blush.material.opacity = clamp01(pose.blush) * 0.55;
+  fox.jaw.rotation.x = clamp01(pose.mouthOpen) * JAW_OPEN;
+  fox.blush.opacity = clamp01(pose.blush) * 0.55;
   fox.head.rotation.z = pose.headTilt;
 }
 
