@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { loadFox } from "../fox/buildFox";
 import { FoxScene } from "../fox/FoxScene";
-import { spawnHeart } from "../fox/petting";
 
 interface Props {
   /** Called once the first frame is ready to show. */
@@ -32,13 +31,7 @@ export default function FoxCanvas({ onReady, onError }: Props) {
           return;
         }
         // Throws without WebGL, which lands in the catch below.
-        scene = new FoxScene(canvas, fox, {
-          reducedMotion,
-          onPet(point) {
-            const stage = canvas.parentElement;
-            if (stage && !reducedMotion) spawnHeart(stage, point);
-          },
-        });
+        scene = new FoxScene(canvas, fox, { reducedMotion });
         sceneRef.current = scene;
         scene.start();
         // Handy in the console while developing: __fox.force("happy").

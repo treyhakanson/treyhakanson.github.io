@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Mesh, PerspectiveCamera, SphereGeometry } from "three";
-import { hitsFox, pressSpring, spawnHeart, stepSpring } from "../fox/petting";
+import { hitsFox, pressSpring, stepSpring } from "../fox/petting";
 
 describe("hitsFox", () => {
   const canvas = { left: 100, top: 50, width: 400, height: 400 };
@@ -46,23 +46,5 @@ describe("squash spring", () => {
       stepSpring(spring, 1 / 60);
       expect(spring.value).toBeGreaterThanOrEqual(-0.16);
     }
-  });
-});
-
-describe("spawnHeart", () => {
-  it("adds a heart where the fox was petted and removes it afterwards", () => {
-    const stage = document.createElement("div");
-    document.body.append(stage);
-    spawnHeart(stage, { x: 120, y: 80 });
-
-    const heart = stage.querySelector<HTMLElement>(".FoxHeart");
-    expect(heart).not.toBeNull();
-    expect(heart?.style.left).toBe("120px");
-    expect(heart?.style.top).toBe("80px");
-    expect(heart?.getAttribute("aria-hidden")).toBe("true");
-
-    heart?.dispatchEvent(new Event("animationend"));
-    expect(stage.querySelector(".FoxHeart")).toBeNull();
-    stage.remove();
   });
 });

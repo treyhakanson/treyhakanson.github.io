@@ -3,10 +3,12 @@ import {
   HemisphereLight,
   PerspectiveCamera,
   Scene,
+  Vector3,
   WebGLRenderer,
 } from "three";
 import { applyPose } from "./buildFox";
 import type { Fox } from "./buildFox";
+import { Hearts } from "./hearts";
 import { createMood, expressionAt, nudged, petted, pointerMoved } from "./mood";
 import type { Mood } from "./mood";
 import { hitsFox, pressSpring, stepSpring } from "./petting";
@@ -23,6 +25,8 @@ const FIT_HALF_WIDTH = 1.95;
 const MAX_PIXEL_RATIO = 2;
 /** The ears make the head top-heavy; it sits a little low to look centred. */
 const REST_Y = -0.35;
+/** Hearts appear this far forward, clear of the snout. */
+const HEART_PLANE_Z = 1.9;
 /** The tallest the fitted head may be drawn, in CSS pixels. */
 const MAX_HEAD_PX = 640;
 /** How long after a touch ends the fox keeps looking at it, ms. */
@@ -84,6 +88,7 @@ export class FoxScene {
   private stroking = false;
   private lastPet = 0;
   private readonly squash: Spring = { value: 0, velocity: 0 };
+  private readonly hearts = new Hearts();
   /** Which way the head leans into the hand, -1..1, and its eased value. */
   private leanTarget = 0;
   private lean = 0;
@@ -107,6 +112,7 @@ export class FoxScene {
     this.fox = fox;
     this.fox.root.position.y = REST_Y;
     this.scene.add(this.fox.root);
+    this.scene.add(this.hearts.group);
 
     this.scene.add(new HemisphereLight(0xfff4e6, 0xb86a3a, 1.5));
     const key = new DirectionalLight(0xffffff, 2.1);
@@ -160,6 +166,7 @@ export class FoxScene {
     this.resizeObserver.disconnect();
     this.intersectionObserver.disconnect();
     this.fox.dispose();
+    this.hearts.dispose();
     this.renderer.dispose();
   }
 
@@ -180,8 +187,23 @@ export class FoxScene {
       -1,
       1,
     );
-    if (!this.calm) pressSpring(this.squash);
+    if (!this.calm) {
+      pressSpring(this.squash);
+      this.hearts.spawn(this.inFront(at, box));
+    }
     this.onPet?.(at);
+  }
+
+  /** The spot just in front of the fox that a viewport point lies over. */
+  private inFront(point: Point, box: DOMRect): Vector3 {
+    const spot = new Vector3(
+      ((point.x - box.left) / box.width) * 2 - 1,
+      -(((point.y - box.top) / box.height) * 2 - 1),
+      0.5,
+    ).unproject(this.camera);
+    const eye = this.camera.position;
+    const along = (HEART_PLANE_Z - eye.z) / (spot.z - eye.z);
+    return spot.sub(eye).multiplyScalar(along).add(eye);
   }
 
   private overFox(event: PointerEvent): boolean {
@@ -314,6 +336,7 @@ export class FoxScene {
 
     // Petting: squash under the hand and lean into it.
     stepSpring(this.squash, dt);
+    this.hearts.update(dt);
     const happy = expression === "happy";
     this.lean = damp(this.lean, happy ? this.leanTarget : 0, happy ? 10 : 4, dt);
     fox.head.rotation.z += this.lean * -0.16;

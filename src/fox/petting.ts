@@ -48,18 +48,3 @@ export function stepSpring(spring: Spring, dt: number): void {
     spring.velocity = Math.max(0, spring.velocity);
   }
 }
-
-/** Float a heart up from a viewport point inside `container`. */
-export function spawnHeart(container: HTMLElement, point: Point): void {
-  const box = container.getBoundingClientRect();
-  const heart = document.createElement("span");
-  heart.className = "FoxHeart";
-  heart.textContent = "❤️";
-  heart.setAttribute("aria-hidden", "true");
-  heart.style.left = `${point.x - box.left}px`;
-  heart.style.top = `${point.y - box.top}px`;
-  heart.style.setProperty("--drift", `${Math.round(Math.random() * 80 - 40)}px`);
-  heart.style.setProperty("--spin", `${Math.round(Math.random() * 40 - 20)}deg`);
-  heart.addEventListener("animationend", () => heart.remove(), { once: true });
-  container.append(heart);
-}
