@@ -23,6 +23,8 @@ const FIT_HALF_WIDTH = 1.95;
 const MAX_PIXEL_RATIO = 2;
 /** The ears make the head top-heavy; it sits a little low to look centred. */
 const REST_Y = -0.35;
+/** The tallest the fitted head may be drawn, in CSS pixels. */
+const MAX_HEAD_PX = 640;
 /** How long after a touch ends the fox keeps looking at it, ms. */
 const TOUCH_LINGER = 1500;
 const REST_LOOK: Look = { yaw: 0, pitch: 0 };
@@ -360,8 +362,13 @@ export class FoxScene {
     this.renderer.setSize(width, height, false);
     const aspect = width / height;
     this.camera.aspect = aspect;
-    // Back the camera off until the whole head fits both ways.
-    const halfHeight = Math.max(FIT_HALF_HEIGHT, FIT_HALF_WIDTH / aspect);
+    // Back the camera off until the whole head fits both ways, and further
+    // on large screens so the head stops growing past MAX_HEAD_PX.
+    const halfHeight = Math.max(
+      FIT_HALF_HEIGHT,
+      FIT_HALF_WIDTH / aspect,
+      (FIT_HALF_HEIGHT * height) / MAX_HEAD_PX,
+    );
     this.camera.position.z = halfHeight / Math.tan((FOV * Math.PI) / 360);
     this.camera.updateProjectionMatrix();
     if (!this.running) this.renderer.render(this.scene, this.camera);

@@ -49,7 +49,7 @@ const FORWARD = new Vector3(0, 0, 1);
 const LID_COLUMNS = 14;
 const LID_ROWS = 8;
 /** How far the lid stands off the eye, as a fraction of the eye's size. */
-const LID_INFLATE = 1.07;
+const LID_INFLATE = 1.1;
 
 /**
  * An upper eyelid: a patch of the eye's own oval, slightly inflated, hanging
@@ -185,7 +185,7 @@ export async function loadFox(): Promise<Fox> {
     arc.quaternion.copy(eye.quaternion);
     arc.position
       .copy(eye.position)
-      .add(new Vector3(0, -0.03, 0.075).applyQuaternion(eye.quaternion));
+      .add(new Vector3(0, -0.03, 0.035).applyQuaternion(eye.quaternion));
     arc.scale.setScalar(0);
     skull.add(arc);
     return arc;
@@ -235,7 +235,9 @@ export async function loadFox(): Promise<Fox> {
   };
 }
 
-const JAW_OPEN = 0.5;
+const JAW_OPEN = 0.6;
+/** How far a shut eye stands out of its socket, as a fraction of an open one. */
+const SHUT_DEPTH = 0.15;
 /** The ear shape keys are authored at this rotation, in radians. */
 const EAR_KEY_ANGLE = 0.5;
 
@@ -254,9 +256,12 @@ export function applyPose(fox: Fox, pose: Pose): void {
   // The lids close to blink, doze or smile; wide eyes grow a little.
   const closed = 1 - clamp01(pose.eyeOpen) * (1 - smile);
   const wide = 1 + Math.max(0, pose.eyeOpen - 1) * 0.5;
+  // A closing eye sinks back until the shut lid lies flush in its socket,
+  // instead of bulging out of it.
+  const depth = 1 - closed * (1 - SHUT_DEPTH);
 
   for (const side of ["left", "right"] as const) {
-    fox.eyes[side].scale.set(wide, wide, 1);
+    fox.eyes[side].scale.set(wide, wide, depth);
     fox.lids[side].set(closed);
     fox.eyeArcs[side].scale.setScalar(smile);
   }
