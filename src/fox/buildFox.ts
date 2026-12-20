@@ -1,5 +1,4 @@
 import {
-  CapsuleGeometry,
   ConeGeometry,
   CircleGeometry,
   Group,
@@ -27,7 +26,6 @@ export interface Fox {
   eyeRest: { left: Vector3; right: Vector3 };
   eyeBalls: { left: Mesh; right: Mesh };
   eyeArcs: { left: Mesh; right: Mesh };
-  brows: { left: Mesh; right: Mesh };
   mouthLine: Mesh;
   mouthHole: Mesh;
   blush: { left: Mesh; right: Mesh; material: MeshBasicMaterial };
@@ -36,7 +34,6 @@ export interface Fox {
 }
 
 const ORANGE = 0xf47b1c;
-const ORANGE_DARK = 0xc9520a;
 const CREAM = 0xfff1dc;
 const BROWN = 0x4a2410;
 const BLACK = 0x1c1412;
@@ -45,9 +42,8 @@ const PINK = 0xff7a8a;
 const EYE_X = 0.4;
 const EYE_Y = 0.1;
 const EYE_Z = 0.83;
-const BROW_Y = 0.42;
 /** Outward lean of each ear at rest, radians. */
-const EAR_REST = 0.3;
+const EAR_REST = 0.24;
 
 /**
  * Build a stylised, emoji-like fox head from primitives. Roughly two units
@@ -68,7 +64,6 @@ export function buildFox(): Fox {
   };
 
   const orange = mat(ORANGE);
-  const orangeDark = mat(ORANGE_DARK);
   const cream = mat(CREAM, 0.6);
   const brown = mat(BROWN, 0.6);
   const black = mat(BLACK, 0.25);
@@ -97,44 +92,51 @@ export function buildFox(): Fox {
   // Skull.
   head.add(ball(orange, [0, 0, 0], [1.12, 0.94, 0.95]));
 
-  // Cream cheek ruffs that flare out to a point on each side.
+  // Cream cheeks: a big ruff each side, fringed with soft overlapping lobes
+  // of fur rather than hard points.
+  const lobes: [x: number, y: number, length: number, angle: number][] = [
+    [0.96, -0.24, 0.36, 0.25],
+    [1.0, -0.44, 0.4, -0.12],
+    [0.9, -0.62, 0.36, -0.5],
+  ];
   for (const side of [-1, 1]) {
-    const ruff = ball(cream, [side * 0.6, -0.4, 0.22], [0.66, 0.42, 0.62]);
+    const ruff = ball(cream, [side * 0.6, -0.4, 0.24], [0.74, 0.49, 0.64]);
     ruff.rotation.z = side * 0.35;
     head.add(ruff);
 
-    const tip = new Mesh(cone, cream);
-    tip.position.set(side * 1.04, -0.4, 0.12);
-    tip.scale.set(0.46, 0.86, 0.4);
-    tip.rotation.z = side * -1.9;
-    head.add(tip);
-
-    const tuft = new Mesh(cone, cream);
-    tuft.position.set(side * 0.88, -0.64, 0.14);
-    tuft.scale.set(0.42, 0.7, 0.36);
-    tuft.rotation.z = side * -2.35;
-    head.add(tuft);
+    for (const [x, y, length, angle] of lobes) {
+      const lobe = ball(cream, [side * x, y, 0.15], [length, 0.24, 0.34]);
+      lobe.rotation.z = side * angle;
+      head.add(lobe);
+    }
   }
 
-  // Snout: orange bridge on top, cream muzzle beneath, black nose in front.
-  head.add(ball(orange, [0, -0.14, 0.62], [0.36, 0.3, 0.5]));
-  head.add(ball(cream, [0, -0.4, 0.66], [0.44, 0.3, 0.46]));
-  head.add(ball(black, [0, -0.25, 1.1], [0.15, 0.105, 0.1]));
+  // Snout: a narrow orange bridge tapering forward, cream muzzle beneath,
+  // black nose on the tip.
+  head.add(ball(orange, [0, -0.12, 0.62], [0.28, 0.27, 0.52]));
+  head.add(ball(cream, [0, -0.4, 0.7], [0.36, 0.27, 0.44]));
+  head.add(ball(black, [0, -0.24, 1.13], [0.15, 0.105, 0.1]));
 
   // Ears pivot at their base so poses can splay and fold them.
   const makeEar = (side: number) => {
     const pivot = new Group();
-    pivot.position.set(side * 0.58, 0.56, -0.05);
+    pivot.position.set(side * 0.56, 0.54, -0.05);
     pivot.rotation.z = side * -EAR_REST;
 
+    // Dark backing shows as an outline around the orange.
+    const rim = new Mesh(cone, brown);
+    rim.position.set(0, 0.5, -0.05);
+    rim.scale.set(0.56, 1.16, 0.24);
+    pivot.add(rim);
+
     const outer = new Mesh(cone, orange);
-    outer.position.y = 0.42;
-    outer.scale.set(0.46, 0.9, 0.26);
+    outer.position.y = 0.47;
+    outer.scale.set(0.5, 1.04, 0.27);
     pivot.add(outer);
 
     const inner = new Mesh(cone, brown);
-    inner.position.set(0, 0.36, 0.09);
-    inner.scale.set(0.31, 0.66, 0.2);
+    inner.position.set(0, 0.4, 0.1);
+    inner.scale.set(0.33, 0.74, 0.2);
     pivot.add(inner);
 
     head.add(pivot);
@@ -167,25 +169,14 @@ export function buildFox(): Fox {
   const leftEye = makeEye(-1);
   const rightEye = makeEye(1);
 
-  // Brows: subtle, a shade darker than the fur.
-  const browGeo = geo(new CapsuleGeometry(0.032, 0.13, 6, 12));
-  const makeBrow = (side: number) => {
-    const brow = new Mesh(browGeo, orangeDark);
-    brow.position.set(side * EYE_X, BROW_Y, EYE_Z + 0.03);
-    brow.rotation.set(0, side * 0.3, Math.PI / 2);
-    head.add(brow);
-    return brow;
-  };
-  const brows = { left: makeBrow(-1), right: makeBrow(1) };
-
   // Mouth: a curved line whose y-scale goes from frown to smile, and a hole
   // (with tongue) that opens behind it.
   const mouth = new Group();
   mouth.position.set(0, -0.5, 1.1);
   const curve = new QuadraticBezierCurve3(
-    new Vector3(-0.15, 0.06, -0.02),
+    new Vector3(-0.13, 0.06, 0),
     new Vector3(0, -0.1, 0.03),
-    new Vector3(0.15, 0.06, -0.02),
+    new Vector3(0.13, 0.06, 0),
   );
   const mouthLine = new Mesh(geo(new TubeGeometry(curve, 24, 0.018, 8)), black);
   mouth.add(mouthLine);
@@ -232,7 +223,6 @@ export function buildFox(): Fox {
     },
     eyeBalls: { left: leftEye.eyeBall, right: rightEye.eyeBall },
     eyeArcs: { left: leftEye.arc, right: rightEye.arc },
-    brows,
     mouthLine,
     mouthHole,
     blush,
@@ -258,10 +248,6 @@ export function applyPose(fox: Fox, pose: Pose): void {
       1,
     );
     fox.eyeArcs[side].scale.setScalar(smile);
-
-    const brow = fox.brows[side];
-    brow.position.y = BROW_Y + pose.browRaise;
-    brow.rotation.z = Math.PI / 2 + sign * pose.browTilt;
 
     const ear = fox.ears[side];
     const cock = side === "left" ? pose.earCock : 0;

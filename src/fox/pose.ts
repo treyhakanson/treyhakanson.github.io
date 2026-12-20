@@ -7,10 +7,6 @@ export interface Pose {
   eyeOpen: number;
   /** 0..1: swaps the round eyes for happy "^ ^" arcs. */
   eyeSmile: number;
-  /** Brows up (+) or down (-), in head units. */
-  browRaise: number;
-  /** Inner brow ends up (+, worried) or down (-, stern), radians. */
-  browTilt: number;
   /** Ears splay outwards (+) or pull together (-), radians. */
   earSpread: number;
   /** Ears fold back (+) or prick forward (-), radians. */
@@ -30,8 +26,6 @@ export interface Pose {
 export const NEUTRAL: Pose = {
   eyeOpen: 1,
   eyeSmile: 0,
-  browRaise: 0,
-  browTilt: 0,
   earSpread: 0,
   earBack: 0,
   earCock: 0,
@@ -49,8 +43,6 @@ export const EXPRESSIONS: Record<Expression, Pose> = {
   curious: {
     ...NEUTRAL,
     eyeOpen: 1.12,
-    browRaise: 0.05,
-    browTilt: 0.12,
     earBack: -0.12,
     earCock: 0.28,
     mouthCurve: 0.2,
@@ -60,7 +52,6 @@ export const EXPRESSIONS: Record<Expression, Pose> = {
   surprised: {
     ...NEUTRAL,
     eyeOpen: 1.5,
-    browRaise: 0.11,
     earSpread: -0.14,
     earBack: -0.22,
     mouthCurve: 0.1,
@@ -70,7 +61,6 @@ export const EXPRESSIONS: Record<Expression, Pose> = {
   happy: {
     ...NEUTRAL,
     eyeSmile: 1,
-    browRaise: 0.04,
     earSpread: 0.28,
     earBack: 0.5,
     mouthCurve: 1.15,
@@ -81,8 +71,6 @@ export const EXPRESSIONS: Record<Expression, Pose> = {
   sleepy: {
     ...NEUTRAL,
     eyeOpen: 0.26,
-    browRaise: -0.04,
-    browTilt: -0.1,
     earSpread: 0.3,
     earBack: 0.2,
     mouthCurve: 0.25,
