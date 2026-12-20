@@ -3,3 +3,7 @@ dist
 
 .DS_Store
 *.local
+
+# Blender working files; tools/fox/build_fox.py regenerates the model.
+*.blend
+*.blend1
