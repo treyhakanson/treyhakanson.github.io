@@ -1,5 +1,8 @@
 import {
+  BufferAttribute,
+  BufferGeometry,
   CircleGeometry,
+  DoubleSide,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -9,7 +12,7 @@ import {
   TorusGeometry,
   Vector3,
 } from "three";
-import type { BufferGeometry, Material, Object3D } from "three";
+import type { Material, Object3D } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import modelUrl from "./fox.glb?url";
 import type { Pose } from "./pose";
@@ -29,6 +32,8 @@ export interface Fox {
   eyes: Record<Side, Object3D>;
   /** Where each eye sits when looking straight ahead. */
   eyeRest: Record<Side, Vector3>;
+  /** Upper lids, drawn down over the eyes to blink or doze. */
+  lids: Record<Side, Eyelid>;
   eyeArcs: Record<Side, Mesh>;
   blush: MeshBasicMaterial;
   /** Free every geometry and material. */
@@ -40,6 +45,79 @@ const PINK = 0xff7a8a;
 /** Where on the face the blush goes, looking at it from the front. */
 const BLUSH_AT = { x: 0.72, y: -0.22 };
 const FORWARD = new Vector3(0, 0, 1);
+
+const LID_COLUMNS = 14;
+const LID_ROWS = 8;
+/** How far the lid stands off the eye, as a fraction of the eye's size. */
+const LID_INFLATE = 1.07;
+
+/**
+ * An upper eyelid: a patch of the eye's own oval, slightly inflated, hanging
+ * from the top of the eye down to wherever `set` puts its edge. It is rebuilt
+ * on the oval each time so it hugs the eye at every stage of a blink.
+ */
+export class Eyelid {
+  readonly mesh: Mesh;
+  private readonly radii: Vector3;
+  private readonly glints: Object3D[];
+  private closed = -1;
+
+  /** `glints` are the eye's highlights, hidden as the lid passes over them. */
+  constructor(radii: Vector3, material: Material, glints: Object3D[]) {
+    this.radii = radii;
+    this.glints = glints;
+    const count = (LID_COLUMNS + 1) * (LID_ROWS + 1);
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array(count * 3), 3));
+    geometry.setAttribute("normal", new BufferAttribute(new Float32Array(count * 3), 3));
+    const index: number[] = [];
+    for (let r = 0; r < LID_ROWS; r++) {
+      for (let c = 0; c < LID_COLUMNS; c++) {
+        const a = r * (LID_COLUMNS + 1) + c;
+        const b = a + LID_COLUMNS + 1;
+        index.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+    geometry.setIndex(index);
+    this.mesh = new Mesh(geometry, material);
+    this.set(0);
+  }
+
+  /** 0 leaves the eye uncovered; 1 covers it completely. */
+  set(closed: number): void {
+    if (Math.abs(closed - this.closed) < 0.002) return;
+    this.closed = closed;
+    this.mesh.visible = closed > 0.01;
+    const { x: rx, y: ry, z: rz } = this.radii;
+    for (const glint of this.glints) {
+      glint.visible = glint.position.y / ry < 1 - closed * 2.1 - 0.12;
+    }
+    if (!this.mesh.visible) return;
+
+    const position = this.mesh.geometry.getAttribute("position") as BufferAttribute;
+    const normal = this.mesh.geometry.getAttribute("normal") as BufferAttribute;
+    // The edge runs a little past the bottom so a closed lid leaves no gap.
+    const edge = 1 - closed * 2.1;
+    let i = 0;
+    for (let r = 0; r <= LID_ROWS; r++) {
+      const v = Math.max(-1, 1 + (edge - 1) * (r / LID_ROWS));
+      const across = Math.sqrt(Math.max(0, 1 - v * v));
+      for (let c = 0; c <= LID_COLUMNS; c++) {
+        const u = ((c / LID_COLUMNS) * 2 - 1) * across;
+        const w = Math.sqrt(Math.max(0, 1 - u * u - v * v));
+        position.setXYZ(i, u * rx * LID_INFLATE, v * ry * LID_INFLATE, w * rz * LID_INFLATE);
+        const nx = u / rx;
+        const ny = v / ry;
+        const nz = w / rz;
+        const length = Math.hypot(nx, ny, nz) || 1;
+        normal.setXYZ(i, nx / length, ny / length, nz / length);
+        i++;
+      }
+    }
+    position.needsUpdate = true;
+    normal.needsUpdate = true;
+  }
+}
 
 function find(scene: Object3D, name: string): Object3D {
   const found = scene.getObjectByName(name);
@@ -80,6 +158,24 @@ export async function loadFox(): Promise<Fox> {
 
   const eyes = { left: find(model, "FoxEyeL"), right: find(model, "FoxEyeR") };
 
+  // Eyelids, in the colour of the fur around the eyes.
+  let fur: Material | undefined;
+  for (const skin of skins) {
+    if ((skin.material as Material).name === "FoxOrange") fur = skin.material as Material;
+  }
+  const lidMaterial = (fur ?? new MeshStandardMaterial({ color: 0xf2751a })).clone();
+  lidMaterial.side = DoubleSide;
+  extras.push(lidMaterial);
+  const makeLid = (eye: Object3D) => {
+    const ball = eye as Mesh;
+    ball.geometry.computeBoundingBox();
+    const radii = ball.geometry.boundingBox!.getSize(new Vector3()).multiplyScalar(0.5);
+    const lid = new Eyelid(radii, lidMaterial, [...eye.children]);
+    extras.push(lid.mesh.geometry);
+    eye.add(lid.mesh);
+    return lid;
+  };
+
   // A "^" arc over each eye, shown in place of the eye when smiling.
   const arcGeometry = new TorusGeometry(0.14, 0.038, 10, 24, Math.PI);
   const black = new MeshStandardMaterial({ color: BLACK, roughness: 0.25 });
@@ -89,7 +185,7 @@ export async function loadFox(): Promise<Fox> {
     arc.quaternion.copy(eye.quaternion);
     arc.position
       .copy(eye.position)
-      .add(new Vector3(0, -0.03, 0.05).applyQuaternion(eye.quaternion));
+      .add(new Vector3(0, -0.03, 0.075).applyQuaternion(eye.quaternion));
     arc.scale.setScalar(0);
     skull.add(arc);
     return arc;
@@ -124,6 +220,7 @@ export async function loadFox(): Promise<Fox> {
     jaw: find(model, "FoxJaw"),
     eyes,
     eyeRest: { left: eyes.left.position.clone(), right: eyes.right.position.clone() },
+    lids: { left: makeLid(eyes.left), right: makeLid(eyes.right) },
     eyeArcs: { left: makeArc(eyes.left), right: makeArc(eyes.right) },
     blush,
     dispose() {
@@ -154,13 +251,13 @@ function morph(fox: Fox, name: string, value: number): void {
 /** Move every expressive part to match `pose`. */
 export function applyPose(fox: Fox, pose: Pose): void {
   const smile = clamp01(pose.eyeSmile);
-  const open = Math.max(0.06, pose.eyeOpen) * (1 - smile);
-  // Blinking squashes vertically; wide eyes grow a little all round.
+  // The lids close to blink, doze or smile; wide eyes grow a little.
+  const closed = 1 - clamp01(pose.eyeOpen) * (1 - smile);
   const wide = 1 + Math.max(0, pose.eyeOpen - 1) * 0.5;
-  const shown = smile > 0.98 ? 0 : 1;
 
   for (const side of ["left", "right"] as const) {
-    fox.eyes[side].scale.set(wide * shown, Math.max(0.001, open) * shown, 1);
+    fox.eyes[side].scale.set(wide, wide, 1);
+    fox.lids[side].set(closed);
     fox.eyeArcs[side].scale.setScalar(smile);
   }
 

@@ -196,10 +196,9 @@ def build_head(scene):
             face = bm.faces.new((a, b, c, d))
             s, _ = segment(j)
             # Cream cheeks and underside from the ears forward; on the snout,
-            # cream everywhere but a strip along the top, and a dark roof to
-            # the mouth underneath.
+            # cream everywhere but a strip along the top.
             if k >= SNOUT_FROM:
-                face.material_index = MOUTH if s == 5 else CREAM if s >= 1 else ORANGE
+                face.material_index = CREAM if s >= 1 else ORANGE
             elif k == SNOUT_FROM - 1 and s >= 2:
                 face.material_index = CREAM
             elif k >= 2 and s >= 3:
@@ -311,9 +310,7 @@ def build_jaw(scene):
         for j in range(8):
             a, b = rows[k][j], rows[k][(j + 1) % 8]
             c, d = rows[k + 1][(j + 1) % 8], rows[k + 1][j]
-            face = bm.faces.new((a, b, c, d))
-            # The top of the jaw is the floor of the mouth.
-            face.material_index = MOUTH if j in (0, 7) else CREAM
+            bm.faces.new((a, b, c, d)).material_index = CREAM
     tip = bm.verts.new(P(*JAW_TIP) - pivot)
     bm.faces.new(rows[0][::-1]).material_index = CREAM
     for j in range(8):
